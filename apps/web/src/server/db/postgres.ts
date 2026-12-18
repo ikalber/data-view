@@ -348,9 +348,14 @@ export const postgresDriver: DriverAdapter = {
         is_pk: boolean;
         is_unique: boolean;
         comment: string | null;
+        enum_values: string[] | null;
       }>(
         `SELECT a.attname AS name,
                 pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
+                CASE WHEN t.typtype = 'e' THEN ARRAY(
+                  SELECT e.enumlabel::text FROM pg_enum e
+                  WHERE e.enumtypid = t.oid ORDER BY e.enumsortorder
+                ) END AS enum_values,
                 CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END AS is_nullable,
                 pg_get_expr(d.adbin, d.adrelid) AS column_default,
                 COALESCE(p.is_pk, false) AS is_pk,
@@ -364,6 +369,7 @@ export const postgresDriver: DriverAdapter = {
          FROM pg_attribute a
          JOIN pg_class c ON c.oid = a.attrelid
          JOIN pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_type t ON t.oid = a.atttypid
          LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
          LEFT JOIN (
            SELECT a.attname, true AS is_pk
@@ -461,6 +467,7 @@ export const postgresDriver: DriverAdapter = {
           isUnique: row.is_unique,
           default: row.column_default,
           comment: row.comment,
+          ...(row.enum_values ? { enumValues: row.enum_values } : {}),
         })),
         indexes: idx.rows.map((row) => ({
           name: row.name,

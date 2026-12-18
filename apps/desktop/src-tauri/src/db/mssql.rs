@@ -375,6 +375,7 @@ pub async fn describe_table(
             is_unique: false,
             default: cell_string(row, 3),
             comment: cell_string(row, 5),
+            enum_values: None,
         })
         .collect();
     // Indexes from sys.indexes (heaps have a NULL-named entry → skipped).

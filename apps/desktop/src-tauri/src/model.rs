@@ -195,6 +195,10 @@ pub struct ColumnInfo {
     pub default: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    /// Labels of a Postgres enum type, in declaration order (MySQL enums carry
+    /// them inside `data_type`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enum_values: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize, Default)]

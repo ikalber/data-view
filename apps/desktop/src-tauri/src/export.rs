@@ -1204,6 +1204,7 @@ mod tests {
                 is_unique: false,
                 default: Some("nextval('t_id_seq'::regclass)".into()),
                 comment: None,
+                enum_values: None,
             },
             ColumnInfo {
                 name: "Label".into(),
@@ -1213,6 +1214,7 @@ mod tests {
                 is_unique: false,
                 default: Some("'x'::character varying".into()),
                 comment: None,
+                enum_values: None,
             },
         ];
         assert_eq!(

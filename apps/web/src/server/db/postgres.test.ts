@@ -145,6 +145,20 @@ describe.skipIf(!URL_)("postgres adapter (integration)", () => {
     expect(col("created_at").default).toBe("now()");
     expect(col("email").comment).toBe("Login email");
     expect(col("name").comment).toBeNull();
+    expect(col("name").enumValues).toBeUndefined();
+  });
+
+  it("describeTable: enum labels in declaration order (not for enum arrays)", async () => {
+    await exec(`
+      CREATE TYPE ${S}.mood AS ENUM ('sad', 'ok', 'happy');
+      ALTER TYPE ${S}.mood ADD VALUE 'meh' BEFORE 'ok';
+      CREATE TABLE ${S}.moods (id int PRIMARY KEY, m ${S}.mood NOT NULL, ms ${S}.mood[]);
+    `);
+    const d = await driver.describeTable(conn, S, "moods");
+    const col = (n: string) => d.columns.find((c) => c.name === n)!;
+    expect(col("m").enumValues).toEqual(["sad", "meh", "ok", "happy"]);
+    expect(col("ms").enumValues).toBeUndefined();
+    expect(col("id").enumValues).toBeUndefined();
   });
 
   it("describeTable: composite PK, FKs with actions, indexes, quoted identifiers", async () => {

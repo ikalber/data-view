@@ -88,6 +88,9 @@ export function isTextualType(dataType: string | undefined): boolean {
  */
 export function emptyMeansNull(col: ColumnInfo | undefined): boolean {
   if (!col) return true;
+  // Postgres enum: dataType is just the type name (which may well contain
+  // "text"), and '' is never a valid label anyway.
+  if (col.enumValues && col.enumValues.length > 0) return true;
   return col.nullable || !isTextualType(col.dataType);
 }
 
@@ -137,8 +140,11 @@ export function editValueToSql(
     return quoteString(raw, driver);
   }
 
-  // ENUMs are quoted strings even though the dataType starts with "enum(".
-  if (parseEnumValues(col?.dataType)) return quoteString(raw, driver);
+  // ENUMs are quoted strings even though the dataType starts with "enum(" —
+  // or, for Postgres, is a type name that could look numeric.
+  if (parseEnumValues(col?.dataType) || (col?.enumValues?.length ?? 0) > 0) {
+    return quoteString(raw, driver);
+  }
 
   if (isNumericType(col?.dataType) && NUMBER_LITERAL_RE.test(raw.trim())) {
     return raw.trim();

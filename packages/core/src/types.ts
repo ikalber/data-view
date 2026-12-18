@@ -105,6 +105,10 @@ export interface ColumnInfo {
   isUnique: boolean;
   default?: string | null;
   comment?: string | null;
+  /** Allowed labels when the column's type is a Postgres enum (`CREATE TYPE …
+   * AS ENUM`), in declaration order. MySQL enums don't need it: their labels
+   * are already part of `dataType` (`enum('a','b')`). */
+  enumValues?: string[];
 }
 
 export interface IndexInfo {

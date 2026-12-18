@@ -67,6 +67,16 @@
   --dv-button-weight: 500;
 
   --dv-focus-ring: 0 0 0 3px rgba(var(--dv-accent-rgb), 0.12);
+
+  /* Scrollbars: derivados de la paleta, así cada variante los hereda sola. */
+  --dv-scrollbar-size: 10px;
+  --dv-scrollbar-pad: 2px;
+  --dv-scrollbar-radius: var(--dv-radius-pill);
+  --dv-scrollbar-thumb: var(--dv-border-strong);
+  --dv-scrollbar-thumb-hover: var(--dv-text-mute);
+  --dv-scrollbar-thumb-active: var(--dv-text-dim);
+
+  color-scheme: light;
 }
 
 /* ── Theme B · Hacker ────────────────────────────────────────────────────── */
@@ -130,6 +140,13 @@
   --dv-button-weight: 600;
 
   --dv-focus-ring: 0 0 0 1px var(--dv-accent), 0 0 14px rgba(var(--dv-accent-rgb), 0.4);
+
+  --dv-scrollbar-size: 8px;
+  --dv-scrollbar-pad: 1px;
+  --dv-scrollbar-thumb-hover: rgba(var(--dv-accent-rgb), 0.55);
+  --dv-scrollbar-thumb-active: var(--dv-accent);
+
+  color-scheme: dark;
 }
 
 /* ── Theme variants ──────────────────────────────────────────────────────── */
@@ -176,6 +193,8 @@
 
   --dv-shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.5);
   --dv-shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.4);
+
+  color-scheme: dark;
 }
 
 /* Minimal · sepia — warm cream surfaces, ochre accent */
@@ -247,6 +266,50 @@ body {
   background: var(--dv-bg);
   color: var(--dv-text);
   font-family: var(--dv-font-ui);
+}
+
+/* ── Scrollbars ──────────────────────────────────────────────────────────── */
+/* Chromium/WebKit (WebView2 en Windows, WebKitGTK, Safari, Chrome): barra fina
+ * sin flechas, track transparente para que tome el color del panel y thumb con
+ * los colores del tema. El borde transparente + background-clip deja un
+ * margen alrededor del thumb para que "flote". OJO: no setear scrollbar-width
+ * ni scrollbar-color acá — en Chromium 121+ anulan estos pseudo-elementos. */
+::-webkit-scrollbar {
+  width: var(--dv-scrollbar-size);
+  height: var(--dv-scrollbar-size);
+  background: transparent;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--dv-scrollbar-thumb);
+  background-clip: padding-box;
+  border: var(--dv-scrollbar-pad) solid transparent;
+  border-radius: var(--dv-scrollbar-radius);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--dv-scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--dv-scrollbar-thumb-active);
+}
+
+/* Firefox no soporta los pseudo-elementos: usa las propiedades estándar. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--dv-scrollbar-thumb) transparent;
+  }
 }
 
 /* ── Layout shell ────────────────────────────────────────────────────────── */
@@ -1549,21 +1612,6 @@ input[type="checkbox"]:disabled:checked {
   border-radius: 0;
 }
 
-/* Subtle scrollbars in the hacker theme. */
-:root[data-theme="hacker"] *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-:root[data-theme="hacker"] *::-webkit-scrollbar-track {
-  background: var(--dv-bg);
-}
-:root[data-theme="hacker"] *::-webkit-scrollbar-thumb {
-  background: var(--dv-border-strong);
-}
-:root[data-theme="hacker"] *::-webkit-scrollbar-thumb:hover {
-  background: var(--dv-accent);
-}
-
 /* ── Connection picker pill in topbar ───────────────────────────────────── */
 .dv-conn-picker {
   position: relative;
@@ -2734,6 +2782,38 @@ input[type="checkbox"]:disabled:checked {
   height: 100%;
 }
 
+/* Native date/time pickers: wide enough to show every segment (the column
+ * grows while editing). The popup follows the theme via `color-scheme`. */
+.dv-cell-input.is-picker {
+  accent-color: var(--dv-accent);
+}
+
+.dv-cell-input.is-date {
+  min-width: 150px;
+}
+
+.dv-cell-input.is-datetime {
+  min-width: 230px;
+}
+
+.dv-cell-input.is-time {
+  min-width: 140px;
+}
+
+.dv-cell-input.is-year {
+  min-width: 90px;
+}
+
+.dv-cell-input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 80ms ease;
+}
+
+.dv-cell-input::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
+
 /* Save bar shown above the grid when there are pending edits. */
 .dv-save-bar {
   display: flex;
@@ -3210,8 +3290,17 @@ input[type="checkbox"]:disabled:checked {
 .dv-schema-tree {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 4px 4px 8px;
   min-height: 0;
+}
+
+/* Nombres largos se recortan en vez de generar scroll horizontal en el árbol. */
+.dv-schema-tree-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dv-schema-tree-head {
@@ -4413,6 +4502,7 @@ input[type="checkbox"]:disabled:checked {
   flex: 1;
   min-width: 0;
   overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .dv-sql-tab-list::-webkit-scrollbar {
@@ -4626,6 +4716,7 @@ input[type="checkbox"]:disabled:checked {
   flex: 1;
   min-width: 0;
   overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .dv-ws-tab-list::-webkit-scrollbar {

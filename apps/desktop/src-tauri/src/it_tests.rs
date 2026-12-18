@@ -452,6 +452,13 @@ async fn pg_value_conversions() {
     assert_eq!(row[19], json!("happy"));
     assert_eq!(row[20], json!("10.0.0.1"));
     assert!(r.rows[1].iter().all(Value::is_null), "{:?}", r.rows[1]);
+    // Enum labels feed the grid's option list; other columns carry none.
+    let d = db::describe_table(&c, s, "t").await.unwrap();
+    assert_eq!(
+        col_info(&d, "e").enum_values,
+        Some(vec!["happy".to_string(), "sad".to_string()])
+    );
+    assert_eq!(col_info(&d, "t").enum_values, None);
     db::drop_schema(&c, s, &cascade).await.unwrap();
 }
 

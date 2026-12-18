@@ -1205,7 +1205,7 @@ export function Sidebar({
                   <span className="dv-schema-tree-caret">
                     {isExpanded ? "▾" : "▸"}
                   </span>
-                  <span>{s.name}</span>
+                  <span className="dv-schema-tree-name">{s.name}</span>
                   {rels && (
                     <span className="dv-schema-tree-count">{rels.length}</span>
                   )}

@@ -264,10 +264,15 @@ pub async fn describe_table(
                       EXISTS (SELECT 1 FROM pg_index i
                               WHERE i.indisprimary AND i.indrelid = c.oid
                                 AND a.attnum = ANY(i.indkey)) AS is_pk,
-                      col_description(c.oid, a.attnum)
+                      col_description(c.oid, a.attnum),
+                      CASE WHEN t.typtype = 'e' THEN ARRAY(
+                        SELECT e.enumlabel::text FROM pg_enum e
+                        WHERE e.enumtypid = t.oid ORDER BY e.enumsortorder
+                      ) END AS enum_values
                FROM pg_attribute a
                JOIN pg_class c ON c.oid = a.attrelid
                JOIN pg_namespace n ON n.oid = c.relnamespace
+               JOIN pg_type t ON t.oid = a.atttypid
                LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
                WHERE n.nspname = $1 AND c.relname = $2 AND a.attnum > 0 AND NOT a.attisdropped
                ORDER BY a.attnum";
@@ -284,6 +289,7 @@ pub async fn describe_table(
                 is_unique: false,
                 default: row.get(3),
                 comment: row.get(5),
+                enum_values: row.get(6),
             }
         })
         .collect();

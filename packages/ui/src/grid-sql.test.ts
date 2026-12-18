@@ -107,6 +107,16 @@ describe("editValueToSql", () => {
   it("quotes enum values", () => {
     expect(editValueToSql("mysql", col("e", "enum('a','b')"), "a")).toBe("'a'");
   });
+
+  it("treats Postgres enums (type name only) as enums", () => {
+    // A type name that looks textual must still map '' to NULL…
+    const e = col("e", "context_text", { nullable: false, enumValues: ["a"] });
+    expect(emptyMeansNull(e)).toBe(true);
+    expect(editValueToSql("postgres", e, "")).toBe("NULL");
+    // …and one that looks numeric must still be quoted.
+    const n = col("n", "money", { enumValues: ["1", "2"] });
+    expect(editValueToSql("postgres", n, "1")).toBe("'1'");
+  });
 });
 
 describe("cellValueToSql (WHERE by PK)", () => {

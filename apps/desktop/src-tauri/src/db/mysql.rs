@@ -338,6 +338,7 @@ async fn describe_table_on(conn: &mut Conn, schema: &str, name: &str) -> AppResu
                 is_unique: key == "UNI",
                 default: default_as_sql(cell(row, 4), &data_type, &extra, is_mariadb),
                 comment: cell::<String>(row, 7).filter(|s| !s.is_empty()),
+                enum_values: None,
             }
         })
         .collect();

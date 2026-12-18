@@ -7,6 +7,7 @@ import {
   useState,
   type ClipboardEvent,
   type KeyboardEvent,
+  type MutableRefObject,
 } from "react";
 import clsx from "clsx";
 import type {
@@ -19,10 +20,16 @@ import { CellViewerModal } from "./CellViewerModal";
 import {
   cellToString,
   emptyMeansNull,
-  isBooleanType,
   parseEnumValues,
   rowPkKey,
 } from "../grid-sql";
+import {
+  cellEditorFor,
+  fromInputValue,
+  hasFraction,
+  nativeInputType,
+  toInputValue,
+} from "../cell-editors";
 
 // Re-exported for existing importers; the implementations live in grid-sql.
 export { cellToString, parseEnumValues, rowPkKey };
@@ -113,7 +120,13 @@ export function EditableDataGrid({
 }: Props) {
   const [editing, setEditing] = useState<EditingCell | null>(null);
   const [draft, setDraft] = useState("");
+  // Value when the edit started: a picker round-trip back to it restores this
+  // exact string, so no spurious edit is recorded.
+  const [initialDraft, setInitialDraft] = useState("");
   const inputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
+  // Set when editing starts with a double-click: the date picker / option list
+  // opens right away. Keyboard navigation (Ctrl+Arrows) leaves it closed.
+  const openPickerRef = useRef(false);
   // Right-click on a cell opens the cell viewer (JSON pretty-print, blob
   // info, long-text expansion). Double-click stays reserved for editing.
   const [inspecting, setInspecting] = useState<{
@@ -125,9 +138,26 @@ export function EditableDataGrid({
   // Focus & select the input when entering edit mode.
   useEffect(() => {
     if (!editing) return;
-    inputRef.current?.focus();
-    if (inputRef.current && "select" in inputRef.current) {
-      (inputRef.current as HTMLInputElement).select?.();
+    const el = inputRef.current;
+    el?.focus();
+    if (el instanceof HTMLInputElement) el.select();
+    if (openPickerRef.current) {
+      openPickerRef.current = false;
+      const hasPicker =
+        el instanceof HTMLSelectElement ||
+        (el instanceof HTMLInputElement &&
+          (el.type === "date" ||
+            el.type === "datetime-local" ||
+            el.type === "time"));
+      if (el && hasPicker) {
+        try {
+          // Needs the double-click's user activation; unsupported engines
+          // (older WebKit) throw or lack the method — the editor still works.
+          (el as HTMLInputElement).showPicker?.();
+        } catch {
+          /* picker not available */
+        }
+      }
     }
   }, [editing]);
 
@@ -174,13 +204,27 @@ export function EditableDataGrid({
     setEditing(null);
   }
 
-  function startEdit(pkKey: string, col: string, currentDisplay: string) {
+  function startEdit(
+    pkKey: string,
+    col: string,
+    currentDisplay: string,
+    openPicker = false,
+  ) {
+    openPickerRef.current = openPicker;
     setDraft(currentDisplay);
+    setInitialDraft(currentDisplay);
     setEditing({ kind: "edit", pkKey, col });
   }
 
-  function startEditNew(tempId: string, col: string, currentDisplay: string) {
+  function startEditNew(
+    tempId: string,
+    col: string,
+    currentDisplay: string,
+    openPicker = false,
+  ) {
+    openPickerRef.current = openPicker;
     setDraft(currentDisplay);
+    setInitialDraft(currentDisplay);
     setEditing({ kind: "new", tempId, col });
   }
 
@@ -439,7 +483,7 @@ export function EditableDataGrid({
                     )}
                     onDoubleClick={() => {
                       if (readonly || !pkKey) return;
-                      startEdit(pkKey, c.name, display);
+                      startEdit(pkKey, c.name, display, true);
                     }}
                     onContextMenu={(e) => {
                       // Right-click → inspect the original (non-dirty) cell
@@ -463,17 +507,21 @@ export function EditableDataGrid({
                     }
                   >
                     {isEditing && pkKey ? (
-                      renderEditor(
-                        driver,
-                        c.name,
-                        colInfo,
-                        draft,
-                        setDraft,
-                        (e) =>
-                          onKeyDownExisting(e, pkKey, c.name, original, rowIdx),
-                        () => commitExisting(pkKey, c.name, original, draft),
-                        inputRef,
-                      )
+                      <CellEditor
+                        driver={driver}
+                        colName={c.name}
+                        colInfo={colInfo}
+                        draft={draft}
+                        initial={initialDraft}
+                        setDraft={setDraft}
+                        onKeyDown={(e) =>
+                          onKeyDownExisting(e, pkKey, c.name, original, rowIdx)
+                        }
+                        onCommit={() =>
+                          commitExisting(pkKey, c.name, original, draft)
+                        }
+                        inputRef={inputRef}
+                      />
                     ) : (
                       <span
                         style={{
@@ -544,24 +592,27 @@ export function EditableDataGrid({
                       colInfo?.isPrimaryKey && "is-pk",
                     )}
                     onDoubleClick={() =>
-                      startEditNew(nr.tempId, c.name, display)
+                      startEditNew(nr.tempId, c.name, display, true)
                     }
                     title={`${c.name}${colInfo ? ` · ${colInfo.dataType}` : ""}${
                       colInfo?.nullable ? "" : " · NOT NULL"
                     }`}
                   >
                     {isEditing ? (
-                      renderEditor(
-                        driver,
-                        c.name,
-                        colInfo,
-                        draft,
-                        setDraft,
-                        (e) => onKeyDownNew(e, nr.tempId, c.name, nrIdx),
-                        () => commitNew(nr.tempId, c.name, draft),
-                        inputRef,
-                        (e) => onPasteNewCell(e, nr.tempId, c.name),
-                      )
+                      <CellEditor
+                        driver={driver}
+                        colName={c.name}
+                        colInfo={colInfo}
+                        draft={draft}
+                        initial={initialDraft}
+                        setDraft={setDraft}
+                        onKeyDown={(e) =>
+                          onKeyDownNew(e, nr.tempId, c.name, nrIdx)
+                        }
+                        onCommit={() => commitNew(nr.tempId, c.name, draft)}
+                        inputRef={inputRef}
+                        onPaste={(e) => onPasteNewCell(e, nr.tempId, c.name)}
+                      />
                     ) : (
                       <span
                         style={{
@@ -606,40 +657,71 @@ export function EditableDataGrid({
   );
 }
 
-function renderEditor(
-  driver: DatabaseDriver | null,
-  colName: string,
-  colInfo: ColumnInfo | undefined,
-  draft: string,
-  setDraft: (v: string) => void,
-  onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => void,
-  onCommit: () => void,
-  ref: React.MutableRefObject<HTMLInputElement | HTMLSelectElement | null>,
-  onPaste?: (e: ClipboardEvent<HTMLInputElement | HTMLSelectElement>) => void,
-) {
-  const enumValues = parseEnumValues(colInfo?.dataType);
-  if (enumValues) {
+interface CellEditorProps {
+  driver: DatabaseDriver | null;
+  colName: string;
+  colInfo: ColumnInfo | undefined;
+  draft: string;
+  /** Value when the edit started. */
+  initial: string;
+  setDraft: (v: string) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => void;
+  onCommit: () => void;
+  inputRef: MutableRefObject<HTMLInputElement | HTMLSelectElement | null>;
+  onPaste?: (e: ClipboardEvent<HTMLInputElement | HTMLSelectElement>) => void;
+}
+
+/** NULL / placeholder entry shared by the select-based editors. */
+function nullOption(colInfo: ColumnInfo | undefined, current: string) {
+  if (colInfo?.nullable) return <option value="">(NULL)</option>;
+  if (current === "") {
+    return (
+      <option value="" disabled>
+        —
+      </option>
+    );
+  }
+  return null;
+}
+
+/** In-cell editor picked from the column type: option list for enums and
+ * booleans, native pickers for date/time types, text input otherwise. */
+function CellEditor({
+  driver,
+  colName,
+  colInfo,
+  draft,
+  initial,
+  setDraft,
+  onKeyDown,
+  onCommit,
+  inputRef,
+  onPaste,
+}: CellEditorProps) {
+  const spec = cellEditorFor(driver, colInfo);
+  const assignRef = (el: HTMLInputElement | HTMLSelectElement | null) => {
+    inputRef.current = el;
+  };
+
+  if (spec.kind === "enum") {
+    // A value outside the label list (renamed label, stale data) stays
+    // selectable so opening the editor doesn't silently change it.
+    const options =
+      draft === "" || spec.values.includes(draft)
+        ? spec.values
+        : [draft, ...spec.values];
     return (
       <select
-        ref={(el) => {
-          ref.current = el;
-        }}
+        ref={assignRef}
         className="dv-cell-select"
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
         onBlur={onCommit}
+        aria-label={`Editar ${colName}`}
       >
-        {colInfo?.nullable ? (
-          <option value="">(NULL)</option>
-        ) : (
-          draft === "" && (
-            <option value="" disabled>
-              —
-            </option>
-          )
-        )}
-        {enumValues.map((v) => (
+        {nullOption(colInfo, draft)}
+        {options.map((v) => (
           <option key={v} value={v}>
             {v}
           </option>
@@ -648,7 +730,7 @@ function renderEditor(
     );
   }
 
-  if (isBooleanType(driver, colInfo?.dataType)) {
+  if (spec.kind === "boolean") {
     // MySQL tinyint(1) / SQL Server bit come back as 1/0 — map them onto the
     // true/false options so the select shows the current value. An untouched
     // draft keeps its original text, so no spurious edit is recorded.
@@ -657,35 +739,74 @@ function renderEditor(
       lower === "1" ? "true" : lower === "0" ? "false" : lower;
     return (
       <select
-        ref={(el) => {
-          ref.current = el;
-        }}
+        ref={assignRef}
         className="dv-cell-select"
         value={selectValue}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
         onBlur={onCommit}
+        aria-label={`Editar ${colName}`}
       >
-        {colInfo?.nullable ? (
-          <option value="">(NULL)</option>
-        ) : (
-          selectValue === "" && (
-            <option value="" disabled>
-              —
-            </option>
-          )
-        )}
+        {nullOption(colInfo, selectValue)}
         <option value="true">true</option>
         <option value="false">false</option>
       </select>
     );
   }
 
+  const inputType = nativeInputType(spec);
+  const inputValue = inputType ? toInputValue(spec, draft) : null;
+  if (inputType && inputValue !== null) {
+    // Uncontrolled on purpose: a controlled date input would snap back to the
+    // last valid value as soon as the user clears one of its segments.
+    const toDraft = (value: string) =>
+      toInputValue(spec, initial) === value
+        ? initial
+        : fromInputValue(spec, value, draft, driver);
+    return (
+      <input
+        ref={assignRef}
+        type={inputType}
+        className={clsx("dv-cell-input", "is-picker", `is-${spec.kind}`)}
+        defaultValue={inputValue}
+        step={inputType === "number" ? 1 : hasFraction(draft) ? 0.001 : 1}
+        onChange={(e) => {
+          const el = e.currentTarget;
+          // Half-typed value (a segment cleared): the input reports "" with
+          // badInput. Keep the last valid value instead of committing NULL.
+          if (el.value === "" && el.validity.badInput) return;
+          setDraft(toDraft(el.value));
+        }}
+        onKeyDown={onKeyDown}
+        onPaste={(e) => {
+          onPaste?.(e);
+          if (e.defaultPrevented) return;
+          // Native date/time inputs ignore pasted text; accept anything the
+          // picker can represent (e.g. a value copied from another cell).
+          const pasted = toInputValue(
+            spec,
+            e.clipboardData.getData("text").trim(),
+          );
+          if (pasted) {
+            e.preventDefault();
+            e.currentTarget.value = pasted;
+            setDraft(toDraft(pasted));
+          }
+        }}
+        onBlur={onCommit}
+        aria-label={`Editar ${colName}`}
+        title={
+          colInfo?.nullable
+            ? "Vaciá el campo para dejarlo en NULL"
+            : undefined
+        }
+      />
+    );
+  }
+
   return (
     <input
-      ref={(el) => {
-        ref.current = el;
-      }}
+      ref={assignRef}
       className="dv-cell-input"
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
