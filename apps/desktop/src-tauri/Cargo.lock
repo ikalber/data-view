@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "data-view-desktop"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
