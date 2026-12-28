@@ -11,6 +11,7 @@ import type {
 } from "@data-view/core";
 import { quoteIdent, quoteString } from "@data-view/core";
 import { useTransport } from "../transport-context";
+import { EnumDefaultSelect } from "./EnumDefaultSelect";
 
 interface Props {
   connection: ConnectionConfig;
@@ -750,18 +751,31 @@ export function CreateTableModal({
                     />
                   </td>
                   <td style={{ padding: 4, verticalAlign: "top" }}>
-                    <input
-                      type="text"
-                      className="dv-input"
-                      value={c.default ?? ""}
-                      onChange={(e) =>
-                        update(i, { default: e.target.value || null })
-                      }
-                      placeholder="—"
-                      disabled={running}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
+                    {c.typeChoice === ENUM &&
+                    c.enumValues.some((v) => v.length > 0) ? (
+                      <EnumDefaultSelect
+                        className="dv-input"
+                        driver={driver}
+                        values={c.enumValues.filter((v) => v.length > 0)}
+                        expr={c.default ?? ""}
+                        nullable={c.nullable}
+                        disabled={running}
+                        onChange={(expr) => update(i, { default: expr || null })}
+                      />
+                    ) : (
+                      <input
+                        type="text"
+                        className="dv-input"
+                        value={c.default ?? ""}
+                        onChange={(e) =>
+                          update(i, { default: e.target.value || null })
+                        }
+                        placeholder="—"
+                        disabled={running}
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    )}
                   </td>
                   <td style={{ padding: 4, textAlign: "center", verticalAlign: "top" }}>
                     <input

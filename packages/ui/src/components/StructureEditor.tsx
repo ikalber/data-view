@@ -4,12 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import type { DatabaseDriver, TableDetails } from "@data-view/core";
 import { useTransport } from "../transport-context";
+import { EnumDefaultSelect } from "./EnumDefaultSelect";
 import {
   TYPE_CATALOG,
   buildAlterStatements,
   columnExtrasQuery,
   draftFromColumn,
   emptyDraft,
+  enumValuesForDraft,
   findTypeSpec,
   isExistingDirty,
   joinDataType,
@@ -376,16 +378,39 @@ export function StructureEditor({
                       />
                     </td>
                     <td>
-                      <input
-                        className="dv-input dv-struct-input is-mono"
-                        value={d.defaultExpr}
-                        disabled={d.isDropped}
-                        onChange={(e) =>
-                          patchDraft(d.id, { defaultExpr: e.target.value })
+                      {(() => {
+                        const enumValues = enumValuesForDraft(driver, d);
+                        if (enumValues) {
+                          return (
+                            <EnumDefaultSelect
+                              className="dv-select dv-struct-input is-mono"
+                              driver={driver}
+                              values={enumValues}
+                              expr={d.defaultExpr}
+                              originalExpr={
+                                d.isNew ? undefined : d.originalDefault
+                              }
+                              nullable={d.nullable}
+                              disabled={d.isDropped}
+                              onChange={(defaultExpr) =>
+                                patchDraft(d.id, { defaultExpr })
+                              }
+                            />
+                          );
                         }
-                        placeholder="NULL · 0 · 'foo' · CURRENT_TIMESTAMP"
-                        spellCheck={false}
-                      />
+                        return (
+                          <input
+                            className="dv-input dv-struct-input is-mono"
+                            value={d.defaultExpr}
+                            disabled={d.isDropped}
+                            onChange={(e) =>
+                              patchDraft(d.id, { defaultExpr: e.target.value })
+                            }
+                            placeholder="NULL · 0 · 'foo' · CURRENT_TIMESTAMP"
+                            spellCheck={false}
+                          />
+                        );
+                      })()}
                     </td>
                     <td>
                       <input

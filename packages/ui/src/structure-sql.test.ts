@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { ColumnInfo, QueryResult } from "@data-view/core";
 import {
   buildAlterStatements,
+  classifyDefault,
   columnExtrasQuery,
   draftFromColumn,
   emptyDraft,
+  enumValuesForDraft,
   isExistingDirty,
   mssqlFullType,
   mysqlDefaultToExpr,
@@ -260,5 +262,50 @@ describe("column extras", () => {
     expect(columnExtrasQuery("mysql", "d\\b", "t'x")).toContain("'d\\\\b'");
     expect(columnExtrasQuery("mysql", "d\\b", "t'x")).toContain("'t''x'");
     expect(columnExtrasQuery("mssql", "dbo", "a]b")).toContain("N'[dbo].[a]]b]'");
+  });
+});
+
+describe("enum defaults", () => {
+  it("reads defaults as each server spells them", () => {
+    expect(classifyDefault("", "postgres")).toEqual({ kind: "none" });
+    expect(classifyDefault("'ok'::app.mood", "postgres")).toEqual({ kind: "literal", value: "ok" });
+    expect(classifyDefault(`'it''s'::"My Schema"."Mood"`, "postgres")).toEqual({
+      kind: "literal",
+      value: "it's",
+    });
+    expect(classifyDefault("NULL::mood", "postgres")).toEqual({ kind: "null" });
+    expect(classifyDefault("(N'ok')", "mssql")).toEqual({ kind: "literal", value: "ok" });
+    expect(classifyDefault("(('ok'))", "mssql")).toEqual({ kind: "literal", value: "ok" });
+    expect(classifyDefault("'a\\\\b'", "mysql")).toEqual({ kind: "literal", value: "a\\b" });
+    expect(classifyDefault("now()", "postgres")).toEqual({ kind: "expr" });
+    expect(classifyDefault("('a') + ('b')", "mssql")).toEqual({ kind: "expr" });
+  });
+
+  it("takes labels from a MySQL enum type, even while it's being edited", () => {
+    const d = draftFromColumn("mysql", col("m", "enum('a','b')", { default: "a" }));
+    expect(enumValuesForDraft("mysql", d)).toEqual(["a", "b"]);
+    expect(d.defaultExpr).toBe("'a'");
+    expect(enumValuesForDraft("mysql", edit(d, { dataType: "ENUM('a','b','c')" }))).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(enumValuesForDraft("mysql", edit(d, { dataType: "VARCHAR(10)" }))).toBeNull();
+  });
+
+  it("takes Postgres enum labels only while the type is unchanged", () => {
+    const d = draftFromColumn(
+      "postgres",
+      col("m", "app.mood", { default: "'ok'::app.mood", enumValues: ["sad", "ok"] }),
+    );
+    expect(enumValuesForDraft("postgres", d)).toEqual(["sad", "ok"]);
+    expect(enumValuesForDraft("postgres", edit(d, { dataType: "text" }))).toBeNull();
+    expect(enumValuesForDraft("postgres", emptyDraft(1))).toBeNull();
+    // Picking another label emits a plain literal; the original stays silent.
+    expect(buildAlterStatements("postgres", "app", "t", [d])).toEqual([]);
+    const sql = buildAlterStatements("postgres", "app", "t", [
+      edit(d, { defaultExpr: "'happy'" }),
+    ]);
+    expect(sql.join("\n")).toContain("SET DEFAULT 'happy'");
   });
 });

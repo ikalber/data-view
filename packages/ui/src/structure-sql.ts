@@ -10,6 +10,7 @@ import type {
   QueryResult,
 } from "@data-view/core";
 import { quoteIdentStrict, quoteString } from "@data-view/core";
+import { parseEnumValues } from "./grid-sql";
 
 type Driver = DatabaseDriver | null;
 
@@ -378,6 +379,53 @@ export function draftFromColumn(
     isPrimaryKey: c.isPrimaryKey,
     isUnique: c.isUnique,
   };
+}
+
+/**
+ * Enum labels a column draft's default can be picked from: MySQL's
+ * `enum('a','b')` straight from the (possibly edited) type, or the Postgres
+ * enum labels from describeTable as long as the type wasn't changed.
+ */
+export function enumValuesForDraft(
+  driver: Driver,
+  d: ColumnDraft,
+): string[] | null {
+  const fromType = parseEnumValues(d.dataType);
+  if (fromType && fromType.length > 0) return fromType;
+  const pgValues = d.original?.enumValues;
+  if (
+    pgValues &&
+    pgValues.length > 0 &&
+    normalizeDataType(driver, d.dataType) ===
+      normalizeDataType(driver, d.original!.dataType)
+  ) {
+    return pgValues;
+  }
+  return null;
+}
+
+export type DefaultKind =
+  | { kind: "none" }
+  | { kind: "null" }
+  | { kind: "literal"; value: string }
+  | { kind: "expr" };
+
+/**
+ * What a column default expression amounts to, seen through each server's
+ * spelling: SQL Server wraps it in parentheses (`(N'ok')`), Postgres adds a
+ * cast (`'ok'::app.mood`, `NULL::mood`), MySQL escapes backslashes.
+ */
+export function classifyDefault(expr: string, driver: Driver): DefaultKind {
+  let v = expr.trim();
+  if (v === "") return { kind: "none" };
+  while (/^\(.*\)$/s.test(v)) v = v.slice(1, -1).trim();
+  v = v.replace(/::(?:"(?:[^"]|"")*"|[\w. ])+(?:\[\])?$/, "").trim();
+  if (/^null$/i.test(v)) return { kind: "null" };
+  const m = /^N?'((?:[^']|'')*)'$/s.exec(v);
+  if (!m) return { kind: "expr" };
+  let value = m[1]!.replace(/''/g, "'");
+  if (driver === "mysql") value = value.replace(/\\(.)/gs, "$1");
+  return { kind: "literal", value };
 }
 
 export function emptyDraft(seq: number): ColumnDraft {
