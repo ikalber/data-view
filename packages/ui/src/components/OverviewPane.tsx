@@ -2,8 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { ConnectionConfig, RelationInfo } from "@data-view/core";
+import { sidebarTarget, type AdminAction, type AdminTarget } from "../admin-sql";
 import { useTransport } from "../transport-context";
 import { formatBytes } from "../format";
+import { ContextMenu } from "./ContextMenu";
+import { buildDatabaseMenu } from "./database-menu";
 import { ExportDatabaseModal } from "./ExportDatabaseModal";
 
 interface Props {
@@ -11,6 +14,12 @@ interface Props {
   activeSchema: string | null;
   onOpenSqlEditor: () => void;
   onOpenTable: (schema: string, name: string) => void;
+  /** Enables the administration menu. */
+  onAdminAction?: (action: AdminAction, target: AdminTarget) => void;
+  onCreateTable?: (schema: string) => void;
+  isSystem?: boolean;
+  /** Bumped after a change on the server so the tables reload. */
+  refreshToken?: number;
 }
 
 type SortBy = "rows" | "size";
@@ -20,6 +29,10 @@ export function OverviewPane({
   activeSchema,
   onOpenSqlEditor,
   onOpenTable,
+  onAdminAction,
+  onCreateTable,
+  isSystem = false,
+  refreshToken = 0,
 }: Props) {
   const transport = useTransport();
   const [relations, setRelations] = useState<RelationInfo[]>([]);
@@ -27,6 +40,8 @@ export function OverviewPane({
   const [error, setError] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<SortBy>("rows");
   const [exportOpen, setExportOpen] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const hasMenu = !!onAdminAction && !!activeSchema && !isSystem;
 
   useEffect(() => {
     if (!activeSchema) {
@@ -48,7 +63,7 @@ export function OverviewPane({
     return () => {
       cancel = true;
     };
-  }, [connection.id, activeSchema, transport]);
+  }, [connection.id, activeSchema, transport, refreshToken]);
 
   const totalTables = relations.length;
   const totalRows = relations.reduce((sum, r) => sum + (r.approxRowCount ?? 0), 0);
@@ -90,7 +105,17 @@ export function OverviewPane({
           </>
         )}
       </div>
-      <div className="dv-page-header">
+      <div
+        className="dv-page-header"
+        onContextMenu={
+          hasMenu
+            ? (e) => {
+                e.preventDefault();
+                setMenu({ x: e.clientX, y: e.clientY });
+              }
+            : undefined
+        }
+      >
         <div>
           <h1 className="dv-page-title">
             {activeSchema ?? connection.database ?? connection.name}
@@ -100,6 +125,18 @@ export function OverviewPane({
           </div>
         </div>
         <div className="dv-page-actions">
+          {hasMenu && (
+            <button
+              className="dv-button"
+              aria-haspopup="menu"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setMenu({ x: r.left, y: r.bottom + 4 });
+              }}
+            >
+              Administrar ▾
+            </button>
+          )}
           <button
             className="dv-button"
             onClick={() => setExportOpen(true)}
@@ -116,6 +153,24 @@ export function OverviewPane({
           </button>
         </div>
       </div>
+
+      {menu && activeSchema && onAdminAction && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={buildDatabaseMenu(
+            connection.driver,
+            sidebarTarget(connection.driver, activeSchema),
+            isSystem,
+            {
+              onAction: onAdminAction,
+              onCreateTable: onCreateTable ? () => onCreateTable(activeSchema) : undefined,
+              onExport: () => setExportOpen(true),
+            },
+          )}
+          onClose={() => setMenu(null)}
+        />
+      )}
 
       {exportOpen && (
         <ExportDatabaseModal

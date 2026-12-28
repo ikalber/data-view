@@ -1411,3 +1411,44 @@ async fn mysql_ssl_connection() {
     let cipher = r.rows[0][1].as_str().unwrap_or("");
     assert!(!cipher.is_empty(), "connection is not encrypted");
 }
+
+// ── Database administration (statements built by packages/ui/admin-sql) ────
+
+#[tokio::test]
+async fn pg_admin_statements_run_outside_a_transaction() {
+    let c = require_conn!("DV_TEST_PG_URL", DriverKind::Postgres);
+    q(&c, "DROP DATABASE IF EXISTS dvt_rs_adm").await;
+    q(&c, "CREATE DATABASE dvt_rs_adm").await;
+    let mut inside = c.clone();
+    inside.database = "dvt_rs_adm".into();
+    q(&inside, "CREATE TABLE t (id int)").await;
+    q(&inside, "VACUUM (ANALYZE) \"public\".\"t\";").await;
+    // Not allowed from inside, fine from another database.
+    assert!(db::run_query(&inside, "DROP DATABASE dvt_rs_adm", None)
+        .await
+        .is_err());
+    q(&c, "DROP DATABASE dvt_rs_adm").await;
+}
+
+#[tokio::test]
+async fn mssql_admin_batch_drops_database_and_reports_errors() {
+    let c = require_conn!("DV_TEST_MSSQL_URL", DriverKind::Mssql);
+    let drop = "BEGIN TRY
+  ALTER DATABASE [dvt_rs_adm] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+  DROP DATABASE [dvt_rs_adm];
+END TRY
+BEGIN CATCH
+  IF DB_ID(N'dvt_rs_adm') IS NOT NULL
+    ALTER DATABASE [dvt_rs_adm] SET MULTI_USER;
+  THROW;
+END CATCH";
+    if q(&c, "SELECT 1 WHERE DB_ID('dvt_rs_adm') IS NOT NULL").await.row_count > 0 {
+        q(&c, drop).await;
+    }
+    q(&c, "CREATE DATABASE [dvt_rs_adm]").await;
+    let mut inside = c.clone();
+    inside.database = "dvt_rs_adm".into();
+    q(&inside, "CREATE TABLE dbo.t (id int)").await;
+    q(&c, drop).await;
+    assert!(db::run_query(&c, drop, None).await.is_err());
+}

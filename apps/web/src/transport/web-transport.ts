@@ -113,6 +113,7 @@ export const webTransport: Transport = {
       body: JSON.stringify({
         sql,
         schema: options?.schema,
+        database: options?.database,
         params: options?.params,
       }),
     }),

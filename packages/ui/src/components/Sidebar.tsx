@@ -12,6 +12,8 @@ import type {
 } from "@data-view/core";
 import { useTransport } from "../transport-context";
 import { useIsomorphicLayoutEffect } from "../use-isomorphic-layout-effect";
+import { sidebarTarget, type AdminAction, type AdminTarget } from "../admin-sql";
+import { buildDatabaseMenu } from "./database-menu";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import type { WorkspaceTab, WorkspaceTabKind } from "./workspace-tab";
 
@@ -67,9 +69,14 @@ interface Props {
   /** Open the "Create table" modal targeting the given schema (or the active
    * one if omitted). */
   onCreateTable?: (schema?: string | null) => void;
-  /** Trigger DROP SCHEMA/DATABASE on the given name (with confirmation handled
-   * by the parent). */
-  onDropDatabase?: (name: string) => void;
+  /** Run an administration action (configure, rename, empty, drop…) on a
+   * database/schema of the active connection; the parent shows the dialog. */
+  onAdminAction?: (action: AdminAction, target: AdminTarget) => void;
+  /** Open the "Create database" modal for the server of the active connection
+   * (Postgres / SQL Server, where "+" creates schemas). */
+  onCreateServerDatabase?: () => void;
+  onExportDatabase?: (schema: string) => void;
+  onNewQuery?: (schema: string) => void;
   /** Trigger DROP TABLE on the given schema.name. */
   onDropTable?: (schema: string, name: string) => void;
   /** Trigger TRUNCATE on the given table (parent handles confirmation). */
@@ -139,7 +146,10 @@ export function Sidebar({
   onOpenDatabaseInConnection,
   onCreateDatabase,
   onCreateTable,
-  onDropDatabase,
+  onAdminAction,
+  onCreateServerDatabase,
+  onExportDatabase,
+  onNewQuery,
   onDropTable,
   onTruncateTable,
   onGenerateSql,
@@ -221,10 +231,7 @@ export function Sidebar({
     isSystem: boolean,
     targetConnectionId?: string,
   ) {
-    // Neither action applies to system schemas: bail out before
-    // preventDefault so we don't open an empty menu.
-    if (isSystem) return;
-    if (!onDropDatabase && !onCreateTable) return;
+    if (!onAdminAction) return;
     e.preventDefault();
     setContextMenu({
       x: e.clientX,
@@ -256,18 +263,26 @@ export function Sidebar({
     // En el árbol global el target puede vivir en otra conexión. Antes de
     // disparar acciones que asumen la conexión activa (DROP/TRUNCATE/generar
     // SQL/crear tabla), nos aseguramos de switchear a esa conexión.
+    const owner = target.kind === "connection" ? target.id : target.connectionId;
     const ensureActive =
-      target.kind !== "connection" &&
-      target.connectionId &&
-      target.connectionId !== connectionId
+      owner && owner !== connectionId
         ? (cb: () => void) => {
-            onSelectConnection?.(target.connectionId!);
+            onSelectConnection?.(owner);
             cb();
           }
         : (cb: () => void) => cb();
 
     if (target.kind === "connection") {
       const items: ContextMenuItem[] = [];
+      if (onCreateServerDatabase) {
+        items.push(
+          {
+            label: "Crear database…",
+            onClick: () => ensureActive(onCreateServerDatabase),
+          },
+          { separator: true },
+        );
+      }
       if (onEditConnection) {
         items.push({
           label: "Editar conexión…",
@@ -342,25 +357,35 @@ export function Sidebar({
       }
       return items;
     }
-    // Schema
-    const items: ContextMenuItem[] = [];
-    if (onCreateTable && !target.isSystem) {
-      items.push({
-        label: "Crear tabla acá…",
-        onClick: () => ensureActive(() => onCreateTable(target.schema)),
-      });
-    }
-    if (onDropDatabase && !target.isSystem) {
-      const targetDriver =
-        connections.find((c) => c.id === targetConn)?.driver ?? driver;
-      if (items.length > 0) items.push({ separator: true });
-      items.push({
-        label: `DROP ${targetDriver === "mysql" ? "database" : "schema"}…`,
-        destructive: true,
-        onClick: () => ensureActive(() => onDropDatabase(target.schema)),
-      });
-    }
-    return items;
+    // Schema / database
+    const targetDriver = connections.find((c) => c.id === targetConn)?.driver ?? driver;
+    if (!targetDriver || !onAdminAction) return [];
+    const { schema } = target;
+    // These land in the workspace of the connection, which has to be hydrated
+    // first, so they're only offered on the active one.
+    const isActiveConn = targetConn === connectionId;
+    return buildDatabaseMenu(
+      targetDriver,
+      sidebarTarget(targetDriver, schema),
+      target.isSystem,
+      {
+        onOpen: () => {
+          if (target.connectionId && onOpenDatabaseInConnection) {
+            onOpenDatabaseInConnection(target.connectionId, schema);
+          } else {
+            onOpenDatabase(schema);
+          }
+        },
+        onNewQuery: isActiveConn && onNewQuery ? () => onNewQuery(schema) : undefined,
+        onCreateTable: onCreateTable
+          ? () => ensureActive(() => onCreateTable(schema))
+          : undefined,
+        onExport: onExportDatabase
+          ? () => ensureActive(() => onExportDatabase(schema))
+          : undefined,
+        onAction: (action, t) => ensureActive(() => onAdminAction(action, t)),
+      },
+    );
   }
 
   // ── Global tree state (caches survive across renders while the toggle is on)
@@ -880,6 +905,13 @@ export function Sidebar({
                 !activeSchema && "is-empty",
               )}
               onClick={() => setPickerOpen((o) => !o)}
+              onContextMenu={(e) => {
+                const current = schemas.find((s) => s.name === activeSchema);
+                if (current) openSchemaMenu(e, current.name, current.isSystem);
+              }}
+              title={
+                activeSchema && onAdminAction ? "Clic derecho para acciones" : undefined
+              }
               disabled={loadingSchemas || schemas.length === 0}
               aria-haspopup="listbox"
               aria-expanded={pickerOpen}
@@ -926,6 +958,7 @@ export function Sidebar({
                     "dv-schema-picker-option",
                     s.name === activeSchema && "is-active",
                   )}
+                  onContextMenu={(e) => openSchemaMenu(e, s.name, s.isSystem)}
                   onClick={() => selectDatabase(s.name, { preview: true })}
                   onDoubleClick={() =>
                     selectDatabase(s.name, { preview: false })
@@ -949,6 +982,7 @@ export function Sidebar({
                         "dv-schema-picker-option",
                         s.name === activeSchema && "is-active",
                       )}
+                      onContextMenu={(e) => openSchemaMenu(e, s.name, s.isSystem)}
                       onClick={() => selectDatabase(s.name, { preview: true })}
                       onDoubleClick={() =>
                         selectDatabase(s.name, { preview: false })
@@ -1195,12 +1229,7 @@ export function Sidebar({
                     onOpenDatabase(s.name, { preview: false });
                   }}
                   onContextMenu={(e) => openSchemaMenu(e, s.name, s.isSystem)}
-                  title={
-                    !s.isSystem &&
-                    (onDropDatabase || onCreateTable)
-                      ? "Clic derecho para acciones"
-                      : undefined
-                  }
+                  title={onAdminAction ? "Clic derecho para acciones" : undefined}
                 >
                   <span className="dv-schema-tree-caret">
                     {isExpanded ? "▾" : "▸"}

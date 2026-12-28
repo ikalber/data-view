@@ -26,6 +26,14 @@ import { useTransport } from "../transport-context";
 import { useIsomorphicLayoutEffect } from "../use-isomorphic-layout-effect";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ConnectionForm } from "./ConnectionForm";
+import {
+  isConnectionDatabase,
+  maintenanceDatabase,
+  type AdminAction,
+  type AdminTarget,
+} from "../admin-sql";
+import { DatabaseAdminModal } from "./DatabaseAdminModal";
+import { ExportDatabaseModal } from "./ExportDatabaseModal";
 import { ConnectionOverviewPane } from "./ConnectionOverviewPane";
 import { CreateDatabaseModal } from "./CreateDatabaseModal";
 import { CreateTableModal } from "./CreateTableModal";
@@ -202,10 +210,12 @@ export function AppShell({
   const [activeSchema, setActiveSchema] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sidebarWidth, setSidebarWidth] = useState<number>(SIDEBAR_WIDTH_DEFAULT);
-  const [showCreateDb, setShowCreateDb] = useState(false);
+  const [showCreateDb, setShowCreateDb] = useState<"schema" | "database" | null>(null);
+  const [adminRequest, setAdminRequest] = useState<
+    { action: AdminAction; target: AdminTarget } | null
+  >(null);
+  const [exportSchema, setExportSchema] = useState<string | null>(null);
   const [showCreateTable, setShowCreateTable] = useState<string | null>(null);
-  const [dropDbName, setDropDbName] = useState<string | null>(null);
-  const [dropDbCascade, setDropDbCascade] = useState(false);
   const [dropTableTarget, setDropTableTarget] = useState<
     { schema: string; name: string } | null
   >(null);
@@ -1054,6 +1064,62 @@ export function AppShell({
     setActiveSchema(schema);
   }
 
+  const requestAdmin = useCallback(
+    (action: AdminAction, target: AdminTarget) => setAdminRequest({ action, target }),
+    [],
+  );
+
+  /** Bring the workspace in line with what an admin action did on the server. */
+  async function afterAdminAction(
+    conn: ConnectionConfig,
+    { action, target }: { action: AdminAction; target: AdminTarget },
+    newName?: string,
+  ) {
+    setAdminRequest(null);
+    const own = isConnectionDatabase(conn, target);
+    const removes = action === "drop" || action === "drop-tables";
+    // Postgres / SQL Server database: its schemas are the ones in the sidebar
+    // only when it's the connection's own.
+    const wholeConnection = target.kind === "database" && conn.driver !== "mysql";
+    if (removes || (action === "rename" && target.kind === "schema")) {
+      const dead = tabs
+        .filter((t) => {
+          if (t.kind !== "table" && t.kind !== "database-overview" && t.kind !== "schema") {
+            return false;
+          }
+          // The container survives "drop tables": only its tables are gone.
+          if (action === "drop-tables" && t.kind !== "table") return false;
+          return wholeConnection ? own : t.schema === target.name;
+        })
+        .map((t) => t.id);
+      if (dead.length > 0) closeTabIds(dead);
+    }
+    if (action === "drop" && (wholeConnection ? own : activeSchema === target.name)) {
+      setActiveSchema(null);
+    }
+    if (action === "rename" && newName && target.kind === "schema") {
+      if (activeSchema === target.name) setActiveSchema(newName);
+    }
+    if (own && (action === "drop" || (action === "rename" && newName))) {
+      // Otherwise every later request would try to log into a missing database.
+      const { createdAt: _c, updatedAt: _u, password: _p, ...input } = conn;
+      try {
+        await transport.saveConnection({
+          ...input,
+          database: newName ?? maintenanceDatabase(conn.driver),
+        });
+        await refresh();
+      } catch (e) {
+        setError(
+          `La operación se completó, pero no se pudo actualizar la conexión: ${
+            e instanceof Error ? e.message : String(e)
+          }`,
+        );
+      }
+    }
+    setSidebarRefreshToken((n) => n + 1);
+  }
+
   // Dirty set for tab-bar dots — only SQL tabs can be dirty.
   const dirtyTabIds = useMemo(() => {
     const set = new Set<string>();
@@ -1069,6 +1135,9 @@ export function AppShell({
           <ConnectionOverviewPane
             connection={active}
             onSelectDatabase={openDatabase}
+            onAdminAction={requestAdmin}
+            onCreateDatabase={() => setShowCreateDb("database")}
+            refreshToken={sidebarRefreshToken}
           />
         );
       case "database-overview":
@@ -1080,6 +1149,10 @@ export function AppShell({
               openSql(`-- ${tab.schema}\n`, { database: tab.schema })
             }
             onOpenTable={openTable}
+            onAdminAction={requestAdmin}
+            onCreateTable={setShowCreateTable}
+            isSystem={schemas.some((s) => s.name === tab.schema && s.isSystem)}
+            refreshToken={sidebarRefreshToken}
           />
         );
       case "table":
@@ -1182,20 +1255,16 @@ export function AppShell({
           onSelectConnection={selectConnection}
           onOpenTableInConnection={openTableInConnection}
           onOpenDatabaseInConnection={openDatabaseInConnection}
-          onCreateDatabase={active ? () => setShowCreateDb(true) : undefined}
+          onCreateDatabase={active ? () => setShowCreateDb("schema") : undefined}
           onCreateTable={
             active
               ? (schema) => setShowCreateTable(schema ?? activeSchema ?? null)
               : undefined
           }
-          onDropDatabase={
-            active
-              ? (name) => {
-                  setDropDbCascade(false);
-                  setDropDbName(name);
-                }
-              : undefined
-          }
+          onAdminAction={requestAdmin}
+          onCreateServerDatabase={() => setShowCreateDb("database")}
+          onExportDatabase={setExportSchema}
+          onNewQuery={(schema) => openSql(`-- ${schema}\n`, { database: schema })}
           onDropTable={
             active
               ? (schemaName, name) => {
@@ -1312,10 +1381,13 @@ export function AppShell({
       {showCreateDb && active && (
         <CreateDatabaseModal
           connection={active}
-          onClose={() => setShowCreateDb(false)}
+          kind={showCreateDb}
+          onClose={() => setShowCreateDb(null)}
           onCreated={(name) => {
-            setShowCreateDb(false);
+            setShowCreateDb(null);
             setSidebarRefreshToken((n) => n + 1);
+            // Another database of the server can't be browsed from here.
+            if (showCreateDb === "database" && active.driver !== "mysql") return;
             setActiveSchema(name);
             openDatabase(name, { preview: false });
           }}
@@ -1335,54 +1407,21 @@ export function AppShell({
           }}
         />
       )}
-      {dropDbName && active && (
-        <ConfirmDialog
-          title={`DROP ${active.driver === "mysql" ? "DATABASE" : "SCHEMA"} ${dropDbName}`}
-          message={
-            <>
-              Esto borra <strong>todo el contenido</strong> de{" "}
-              <code>{dropDbName}</code>. La acción no se puede deshacer.
-            </>
-          }
-          confirmText={dropDbName}
-          confirmLabel={`DROP ${active.driver === "mysql" ? "database" : "schema"}`}
-          destructive
-          toggle={
-            active.driver === "postgres"
-              ? {
-                  label: "CASCADE",
-                  checked: dropDbCascade,
-                  onChange: setDropDbCascade,
-                  hint: "Borra también todo objeto que dependa de este schema.",
-                }
-              : undefined
-          }
-          onCancel={() => {
-            setDropDbName(null);
-            setDropDbCascade(false);
-          }}
-          onConfirm={async () => {
-            await transport.dropSchema(active.id, dropDbName, {
-              cascade: dropDbCascade,
-            });
-            // If the dropped schema is the one currently selected, clear it
-            // so the workspace doesn't try to load tables from a dead schema.
-            if (activeSchema === dropDbName) setActiveSchema(null);
-            // Its table/overview/diagram tabs would only show errors now.
-            const dead = tabs
-              .filter(
-                (t) =>
-                  (t.kind === "table" ||
-                    t.kind === "database-overview" ||
-                    t.kind === "schema") &&
-                  t.schema === dropDbName,
-              )
-              .map((t) => t.id);
-            if (dead.length > 0) closeTabIds(dead);
-            setDropDbName(null);
-            setDropDbCascade(false);
-            setSidebarRefreshToken((n) => n + 1);
-          }}
+      {adminRequest && active && (
+        <DatabaseAdminModal
+          key={`${active.id}|${adminRequest.action}|${adminRequest.target.name}`}
+          connection={active}
+          action={adminRequest.action}
+          target={adminRequest.target}
+          onClose={() => setAdminRequest(null)}
+          onDone={(newName) => afterAdminAction(active, adminRequest, newName)}
+        />
+      )}
+      {exportSchema && active && (
+        <ExportDatabaseModal
+          connection={active}
+          initialSchema={exportSchema}
+          onClose={() => setExportSchema(null)}
         />
       )}
       {truncateTarget && active && (

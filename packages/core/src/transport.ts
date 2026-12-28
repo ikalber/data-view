@@ -230,6 +230,11 @@ export interface RunQueryOptions {
    * Postgres. Ignored on SQL Server, where the app's "schema" lives inside the
    * connection's database and there's no per-session default schema. */
   schema?: string;
+  /** Connect to this server database instead of the one saved in the
+   * connection. Needed for administration on Postgres / SQL Server, where a
+   * session is bound to one database: working inside another one, or
+   * dropping/renaming the connection's own (which must run from elsewhere). */
+  database?: string;
   params?: unknown[];
 }
 

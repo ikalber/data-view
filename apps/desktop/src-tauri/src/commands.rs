@@ -121,9 +121,14 @@ pub async fn run_query(
     connection_id: String,
     sql: String,
     schema: Option<String>,
+    database: Option<String>,
     state: State<'_, AppState>,
 ) -> AppResult<QueryResult> {
-    let conn = state.store()?.resolve(&connection_id)?;
+    let mut conn = state.store()?.resolve(&connection_id)?;
+    // Same server and credentials, another database of that server.
+    if let Some(database) = database.filter(|d| !d.is_empty()) {
+        conn.database = database;
+    }
     db::run_query(&conn, &sql, schema.as_deref()).await
 }
 

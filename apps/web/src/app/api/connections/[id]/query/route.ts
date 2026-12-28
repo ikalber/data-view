@@ -12,13 +12,19 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       sql?: string;
       params?: unknown[];
       schema?: string;
+      database?: string;
     };
     if (!body.sql || typeof body.sql !== "string") {
       return NextResponse.json({ error: "sql es requerido" }, { status: 400 });
     }
     const conn = getConnectionWithSecret(userId, id);
     if (!conn) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    const result = await getAdapter(conn.driver).runQuery(conn, body.sql, {
+    // Same server and credentials, another database of that server.
+    const target =
+      typeof body.database === "string" && body.database
+        ? { ...conn, database: body.database }
+        : conn;
+    const result = await getAdapter(conn.driver).runQuery(target, body.sql, {
       schema: body.schema,
       params: body.params,
     });

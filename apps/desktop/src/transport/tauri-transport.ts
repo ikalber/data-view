@@ -70,6 +70,7 @@ export const tauriTransport: Transport = {
       connectionId,
       sql,
       schema: options?.schema,
+      database: options?.database,
     }),
   fetchTableData: (connectionId, schema, name, options?: PageOptions) =>
     call<QueryResult>("fetch_table_data", { connectionId, schema, name, options }),

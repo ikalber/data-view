@@ -40,17 +40,22 @@ Bases de datos soportadas en esta versión: **PostgreSQL · MySQL/MariaDB · SQL
 - **Búsqueda dentro del tree** — input que filtra schemas y tablas en los schemas ya cargados.
 - **Clic derecho** sobre tablas y schemas abre un menú contextual:
   - Tabla: Abrir · Generar CREATE TABLE / SELECT / INSERT / UPDATE / DELETE · TRUNCATE · DROP
-  - Schema: Crear tabla acá · DROP schema/database
+  - Schema/database: Abrir · Nueva query · Crear tabla acá · Exportar + las acciones de administración de abajo
 
 ### DDL completo
-- **Crear schema/database** con form (charset/collation MySQL, owner Postgres).
+- **Administración de bases de datos** — clic derecho en el sidebar o en Overview (o botones `⋯` / *Administrar*). Cada acción muestra el SQL antes de ejecutarlo:
+  - **Crear** database (owner/encoding/template en Postgres, collation en SQL Server, charset/collation en MySQL) y schema.
+  - **Configurar** — owner, límite de conexiones y comentario (Postgres); charset y collation (MySQL); owner, collation, recovery model, compatibilidad y solo lectura (SQL Server).
+  - **Renombrar** — databases y schemas en Postgres, databases en SQL Server (MySQL no lo soporta).
+  - **Mantenimiento** — actualizar estadísticas (`ANALYZE` / `UPDATE STATISTICS`) y optimizar (`VACUUM` / `OPTIMIZE TABLE` / `REBUILD`).
+  - **Vaciar** o **eliminar todas las tablas**, y **eliminar** la database/schema.
 - **Crear tabla** con editor visual:
   - Selector de tipos por driver (`serial`, `INT AUTO_INCREMENT`, `nvarchar(n)`, `decimal(p,s)`…) con inputs para parámetros (length, precision, scale).
   - Soporte de **ENUM** con editor de chips — en MySQL emite `ENUM(...)`, en Postgres/MSSQL convierte a `CHECK (col IN (...))`.
   - Sección avanzada para **foreign keys** (multi-columna, `ON UPDATE`/`ON DELETE`) e **índices** (UNIQUE opcional).
 - **ALTER TABLE** desde la pestaña *Structure* — agregar/borrar/renombrar columnas, cambiar tipos, defaults, NULL/NOT NULL.
 - **Gestión de índices** desde la pestaña *Indexes* — crear (UNIQUE opcional) y borrar con confirmación.
-- **DROP table/schema/database** y **TRUNCATE** con `ConfirmDialog` typed-name guard y toggle `CASCADE` (solo en Postgres).
+- **DROP table** y **TRUNCATE** con `ConfirmDialog` typed-name guard y toggle `CASCADE` (solo en Postgres).
 - **Generar DDL completo**: `CREATE TABLE` + `CREATE INDEX` + `ALTER TABLE ADD CONSTRAINT FK` listo para pegar en otro entorno.
 
 ### Edición de datos

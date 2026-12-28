@@ -2,20 +2,40 @@
 
 import { useEffect, useState } from "react";
 import type { ConnectionConfig, ConnectionOverview } from "@data-view/core";
+import type { AdminAction, AdminTarget } from "../admin-sql";
 import { useTransport } from "../transport-context";
 import { formatBytes, formatUptime, shortServerVersion } from "../format";
+import { ContextMenu } from "./ContextMenu";
+import { buildDatabaseMenu } from "./database-menu";
 
 interface Props {
   connection: ConnectionConfig;
   /** Callback when the user clicks a database in the list. */
   onSelectDatabase?: (name: string) => void;
+  /** Enables the per-database administration menu. */
+  onAdminAction?: (action: AdminAction, target: AdminTarget) => void;
+  onCreateDatabase?: () => void;
+  /** Bumped after a change on the server so the list reloads. */
+  refreshToken?: number;
 }
 
-export function ConnectionOverviewPane({ connection, onSelectDatabase }: Props) {
+export function ConnectionOverviewPane({
+  connection,
+  onSelectDatabase,
+  onAdminAction,
+  onCreateDatabase,
+  refreshToken = 0,
+}: Props) {
   const transport = useTransport();
   const [data, setData] = useState<ConnectionOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    name: string;
+    isSystem: boolean;
+  } | null>(null);
 
   useEffect(() => {
     let cancel = false;
@@ -29,7 +49,7 @@ export function ConnectionOverviewPane({ connection, onSelectDatabase }: Props) 
     return () => {
       cancel = true;
     };
-  }, [connection.id, transport]);
+  }, [connection.id, connection.database, transport, refreshToken]);
 
   // The overview lists server databases on every driver (pg_database,
   // sys.databases, SHOW DATABASES).
@@ -118,6 +138,13 @@ export function ConnectionOverviewPane({ connection, onSelectDatabase }: Props) 
                   }`}
             </div>
           </div>
+          {onCreateDatabase && (
+            <div className="dv-card-actions">
+              <button className="dv-button" onClick={onCreateDatabase}>
+                Crear database
+              </button>
+            </div>
+          )}
         </div>
         <div className="dv-card-body is-tight">
           {!loading && databases.length === 0 && !error && (
@@ -136,12 +163,24 @@ export function ConnectionOverviewPane({ connection, onSelectDatabase }: Props) 
                   maxSize > 0 && d.sizeBytes != null
                     ? Math.max(2, Math.round((d.sizeBytes / maxSize) * 100))
                     : 0;
+                // Without "open" a system database has nothing to offer.
+                const hasMenu = !!onAdminAction && (canOpen || !d.isSystem);
+                const openMenu = (x: number, y: number) =>
+                  setMenu({ x, y, name: d.name, isSystem: d.isSystem });
                 const isCurrent = data?.currentDatabase === d.name;
                 return (
                   <div
                     key={d.name}
                     className={`dv-rel-table-row${canOpen ? "" : " is-static"}`}
                     onClick={canOpen ? () => onSelectDatabase?.(d.name) : undefined}
+                    onContextMenu={
+                      hasMenu
+                        ? (e) => {
+                            e.preventDefault();
+                            openMenu(e.clientX, e.clientY);
+                          }
+                        : undefined
+                    }
                   >
                     <div className="dv-rel-name">
                       <span className="dv-table-row-icon">⛁</span>
@@ -152,6 +191,23 @@ export function ConnectionOverviewPane({ connection, onSelectDatabase }: Props) 
                         <span className="dv-rel-kind" style={{ opacity: 0.7 }}>
                           {d.details}
                         </span>
+                      )}
+                      {hasMenu && (
+                        <button
+                          type="button"
+                          className="dv-icon-button"
+                          // Negative margin: don't make these rows taller than the rest.
+                          style={{ margin: "-8px 0 -8px auto" }}
+                          title="Administrar"
+                          aria-label={`Administrar ${d.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const r = e.currentTarget.getBoundingClientRect();
+                            openMenu(r.left, r.bottom + 4);
+                          }}
+                        >
+                          ⋯
+                        </button>
                       )}
                     </div>
                     <div className="is-num dv-mono">
@@ -198,6 +254,23 @@ export function ConnectionOverviewPane({ connection, onSelectDatabase }: Props) 
           </dl>
         </div>
       </div>
+
+      {menu && onAdminAction && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={buildDatabaseMenu(
+            connection.driver,
+            { kind: "database", name: menu.name },
+            menu.isSystem,
+            {
+              onAction: onAdminAction,
+              onOpen: canOpen ? () => onSelectDatabase?.(menu.name) : undefined,
+            },
+          )}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </div>
   );
 }

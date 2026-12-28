@@ -16,6 +16,11 @@ interface Props {
     onChange: (checked: boolean) => void;
     hint?: string;
   };
+  /** Extra content (form fields, options) between the message and the confirm
+   * input. */
+  children?: React.ReactNode;
+  /** Keeps the confirm button disabled (e.g. while loading). */
+  confirmDisabled?: boolean;
   /** Label for the confirm button. Defaults to "Confirmar". */
   confirmLabel?: string;
   /** When true, the confirm button is rendered with the destructive style. */
@@ -29,6 +34,8 @@ export function ConfirmDialog({
   message,
   confirmText,
   toggle,
+  children,
+  confirmDisabled,
   confirmLabel = "Confirmar",
   destructive,
   onConfirm,
@@ -51,7 +58,7 @@ export function ConfirmDialog({
     return () => document.removeEventListener("keydown", onKey);
   }, [onCancel, running]);
 
-  const canConfirm = !running && (!confirmText || typed === confirmText);
+  const canConfirm = !running && !confirmDisabled && (!confirmText || typed === confirmText);
 
   async function confirm() {
     if (!canConfirm) return;
@@ -112,6 +119,8 @@ export function ConfirmDialog({
             </span>
           </label>
         )}
+
+        {children}
 
         {confirmText && (
           <label style={{ display: "grid", gap: 6, fontSize: 12 }}>
