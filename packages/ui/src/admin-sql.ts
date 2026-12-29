@@ -53,7 +53,11 @@ export function isConnectionDatabase(conn: ConnRef, target: AdminTarget): boolea
   if (target.kind !== "database") return false;
   // Postgres falls back to a database named like the user.
   const own = conn.database || (conn.driver === "postgres" ? conn.username : "");
-  return own === target.name;
+  // SQL Server resolves database names with the server's collation, which is
+  // case-insensitive practically always.
+  return conn.driver === "mssql"
+    ? own.toLowerCase() === target.name.toLowerCase()
+    : own === target.name;
 }
 
 /** Always-present database to run from / fall back to. */
@@ -73,6 +77,13 @@ function outsideDatabase(conn: ConnRef, target: AdminTarget): string | undefined
 function insideDatabase(driver: DatabaseDriver, target: AdminTarget): string | undefined {
   return driver !== "mysql" && target.kind === "database" ? target.name : undefined;
 }
+
+/** The bulk actions lock every table. Give up if another session holds one
+ * instead of waiting for it (forever on Postgres / SQL Server, a year on
+ * MySQL). Limits the wait, not how long the work itself takes. */
+const LOCK_WAIT_SECONDS = 30;
+const PG_LOCK_WAIT = `SET LOCAL lock_timeout = '${LOCK_WAIT_SECONDS}s';`;
+const MYSQL_LOCK_WAIT = `SET SESSION lock_wait_timeout = ${LOCK_WAIT_SECONDS};`;
 
 const PG_USER_SCHEMAS = `n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'`;
 
@@ -162,8 +173,10 @@ export function buildDropTablesPlan(
   if (tables.length) lines.push(`DROP TABLE IF EXISTS ${tables.join(", ")}${tail};`);
   if (driver === "mysql") {
     // Tables reference each other in any order.
-    lines.unshift("SET FOREIGN_KEY_CHECKS = 0;");
+    lines.unshift(MYSQL_LOCK_WAIT, "SET FOREIGN_KEY_CHECKS = 0;");
     lines.push("SET FOREIGN_KEY_CHECKS = 1;");
+  } else {
+    lines.unshift(PG_LOCK_WAIT);
   }
   // One script: Postgres runs it as a single transaction (all or nothing) and
   // MySQL needs the session variable to apply to the DROP.
@@ -184,7 +197,7 @@ export function buildTruncateAllPlan(
     case "postgres":
       return {
         statements: [
-          `TRUNCATE TABLE ${tables.join(", ")} RESTART IDENTITY${opts.cascade ? " CASCADE" : ""};`,
+          `${PG_LOCK_WAIT}\nTRUNCATE TABLE ${tables.join(", ")} RESTART IDENTITY${opts.cascade ? " CASCADE" : ""};`,
         ],
         database,
       };
@@ -192,6 +205,7 @@ export function buildTruncateAllPlan(
       return {
         statements: [
           [
+            MYSQL_LOCK_WAIT,
             "SET FOREIGN_KEY_CHECKS = 0;",
             ...tables.map((t) => `TRUNCATE TABLE ${t};`),
             "SET FOREIGN_KEY_CHECKS = 1;",
@@ -214,6 +228,7 @@ const msName = (alias: string) =>
   `QUOTENAME(SCHEMA_NAME(${alias}.schema_id)) + N'.' + QUOTENAME(${alias}.name)`;
 
 const MSSQL_SCRIPT_HEAD = `SET XACT_ABORT ON;
+SET LOCK_TIMEOUT ${LOCK_WAIT_SECONDS * 1000};
 DECLARE @sql nvarchar(max) = N'';`;
 const MSSQL_SCRIPT_TAIL = `BEGIN TRANSACTION;
 EXEC sp_executesql @sql;
@@ -224,7 +239,7 @@ COMMIT TRANSACTION;`;
  * only dropped with `cascade`; otherwise the script fails and rolls back. */
 function mssqlDropScript(
   target: AdminTarget,
-  opts: { views?: boolean; cascade?: boolean },
+  opts: { views?: boolean; cascade?: boolean; dropSchema?: boolean },
 ): string {
   const parts = [MSSQL_SCRIPT_HEAD];
   if (opts.views) {
@@ -239,8 +254,11 @@ JOIN sys.tables r ON r.object_id = fk.referenced_object_id
 WHERE ${mssqlScope(target, "r")}${opts.cascade ? "" : ` AND ${mssqlScope(target, "p")}`};`,
     `SELECT @sql += N'DROP TABLE ' + ${msName("t")} + N';'
 FROM sys.tables t WHERE t.is_ms_shipped = 0 AND ${mssqlScope(target, "t")};`,
-    MSSQL_SCRIPT_TAIL,
   );
+  if (opts.dropSchema) {
+    parts.push(`SET @sql += N'DROP SCHEMA ' + QUOTENAME(${quoteString(target.name, "mssql")}) + N';';`);
+  }
+  parts.push(MSSQL_SCRIPT_TAIL);
   return parts.join("\n");
 }
 
@@ -426,11 +444,14 @@ export function buildDropPlan(
   const id = quoteIdentStrict(driver, target.name);
   if (target.kind === "schema") {
     if (driver === "mssql") {
-      const drop = `DROP SCHEMA ${id}`;
+      // One transaction: if the schema can't go (it still has procedures or
+      // types, say), its tables must not be lost either.
       return {
-        statements: opts.contents
-          ? [mssqlDropScript(target, { views: true, cascade: true }), drop]
-          : [drop],
+        statements: [
+          opts.contents
+            ? mssqlDropScript(target, { views: true, cascade: true, dropSchema: true })
+            : `DROP SCHEMA ${id}`,
+        ],
       };
     }
     return { statements: [`DROP SCHEMA ${id}${opts.contents ? " CASCADE" : ""}`] };
@@ -563,6 +584,20 @@ FROM sys.databases WHERE name = ${name}`,
   }
 }
 
+/** Do these changes need the database to have no other sessions? */
+export function configNeedsExclusive(
+  driver: DatabaseDriver,
+  target: AdminTarget,
+  before: ConfigValues,
+  after: ConfigValues,
+): boolean {
+  return (
+    driver === "mssql" &&
+    target.kind === "database" &&
+    (after.collation !== before.collation || after.access !== before.access)
+  );
+}
+
 /** Rows of (field, value, parent) feeding the selects. */
 export function configOptionsPlan(driver: DatabaseDriver, target: AdminTarget): AdminPlan {
   switch (driver) {
@@ -624,6 +659,8 @@ export function buildConfigurePlan(
   target: AdminTarget,
   before: ConfigValues,
   after: ConfigValues,
+  /** SQL Server: close the other sessions when a change needs it. */
+  opts: { force?: boolean } = {},
 ): AdminPlan {
   const { driver } = conn;
   const id = quoteIdentStrict(driver, target.name);
@@ -674,12 +711,18 @@ export function buildConfigurePlan(
     changeOwner();
     return { statements: out };
   }
+  const wait = opts.force ? "ROLLBACK IMMEDIATE" : "NO_WAIT";
   // A read-only database rejects the other changes.
   if (changed("access") && value("access") === "READ_WRITE") {
-    out.push(`ALTER DATABASE ${id} SET READ_WRITE WITH NO_WAIT;`);
+    out.push(`ALTER DATABASE ${id} SET READ_WRITE WITH ${wait};`);
   }
   if (changed("collation")) {
-    out.push(`ALTER DATABASE ${id} COLLATE ${bareWord(value("collation"), "Collation")};`);
+    const collate = `ALTER DATABASE ${id} COLLATE ${bareWord(value("collation"), "Collation")};`;
+    out.push(
+      opts.force
+        ? mssqlExclusive(target.name, collate, `ALTER DATABASE ${id} SET MULTI_USER;`)
+        : collate,
+    );
   }
   if (changed("recovery_model")) {
     out.push(
@@ -692,7 +735,7 @@ export function buildConfigurePlan(
   }
   changeOwner();
   if (changed("access") && value("access") === "READ_ONLY") {
-    out.push(`ALTER DATABASE ${id} SET READ_ONLY WITH NO_WAIT;`);
+    out.push(`ALTER DATABASE ${id} SET READ_ONLY WITH ${wait};`);
   }
   return { statements: out, database: outsideDatabase(conn, target) };
 }

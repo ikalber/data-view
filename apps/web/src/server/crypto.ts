@@ -36,5 +36,12 @@ export function decryptSecret(encoded: string): string {
   const ct = Buffer.from(ctB64, "base64");
   const decipher = createDecipheriv("aes-256-gcm", key(), iv);
   decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
+  try {
+    return Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
+  } catch {
+    // Node only says "Unsupported state or unable to authenticate data".
+    throw new Error(
+      "No se pudo descifrar la contraseña guardada: la DATA_VIEW_MASTER_KEY no es la que se usó para guardarla. Restaurá esa clave o editá la conexión y volvé a escribir la contraseña.",
+    );
+  }
 }

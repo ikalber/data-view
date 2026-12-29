@@ -68,6 +68,11 @@ describe("drop / rename a database", () => {
     ]);
   });
 
+  it("recognizes SQL Server's own database whatever the case", () => {
+    expect(buildDropPlan({ ...ms, database: "App" }, db("app")).database).toBe("master");
+    expect(buildDropPlan({ ...pg, database: "App" }, db("app")).database).toBeUndefined();
+  });
+
   it("rejects renames the engine doesn't have", () => {
     expect(() => buildRenamePlan(my, db("a"), "b")).toThrow();
     expect(() => buildRenamePlan(ms, schema("a"), "b")).toThrow();
@@ -77,9 +82,11 @@ describe("drop / rename a database", () => {
 describe("bulk table actions", () => {
   it("quotes names and leaves views alone unless asked", () => {
     const only = buildDropTablesPlan("postgres", schema("s"), rels).statements[0]!;
-    expect(only).toBe('DROP TABLE IF EXISTS "s"."a", "s"."b""x";');
+    expect(only).toBe(
+      `SET LOCAL lock_timeout = '30s';\nDROP TABLE IF EXISTS "s"."a", "s"."b""x";`,
+    );
     const all = buildDropTablesPlan("postgres", schema("s"), rels, { views: true, cascade: true });
-    expect(all.statements[0]).toMatch(/^DROP VIEW IF EXISTS "s"."v" CASCADE;\nDROP TABLE/);
+    expect(all.statements[0]).toMatch(/^SET LOCAL.*\nDROP VIEW IF EXISTS "s"."v" CASCADE;\nDROP TABLE/);
   });
 
   it("connects to the target database when it isn't a schema", () => {

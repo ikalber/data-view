@@ -21,6 +21,7 @@ import type {
   ResolvedConnection,
   TableBatch,
 } from "./types";
+import { errorText, verifiesCertificate } from "./types";
 
 const QUERY_LIMIT = 5000;
 
@@ -35,10 +36,9 @@ function poolConfig(c: ResolvedConnection, requestTimeout = 60_000): sql.config 
     options: {
       encrypt: !!c.ssl,
       // Same trust model as the Postgres adapter (rejectUnauthorized: false):
-      // the UI only has an SSL switch, and SQL Server ships with a
-      // self-signed certificate, so verification made "SSL on" always fail.
-      // `options.trustServerCertificate = "false"` opts back into it.
-      trustServerCertificate: trust != null ? trust === "true" : true,
+      // SQL Server ships with a self-signed certificate, so verification has
+      // to be asked for. `trustServerCertificate` is the older option for it.
+      trustServerCertificate: !verifiesCertificate(c) && trust !== "false",
       ...(c.options?.instanceName ? { instanceName: c.options.instanceName } : {}),
     },
     // One connection per short-lived pool, so consecutive batches (GO) share
@@ -49,8 +49,12 @@ function poolConfig(c: ResolvedConnection, requestTimeout = 60_000): sql.config 
   };
 }
 
-async function withPool<T>(c: ResolvedConnection, fn: (pool: sql.ConnectionPool) => Promise<T>): Promise<T> {
-  const pool = await new sql.ConnectionPool(poolConfig(c)).connect();
+async function withPool<T>(
+  c: ResolvedConnection,
+  fn: (pool: sql.ConnectionPool) => Promise<T>,
+  requestTimeout?: number,
+): Promise<T> {
+  const pool = await new sql.ConnectionPool(poolConfig(c, requestTimeout)).connect();
   try {
     return await fn(pool);
   } finally {
@@ -164,7 +168,12 @@ function splitBatches(sqlText: string): Array<{ text: string; lineOffset: number
   return batches.length > 0 ? batches : [{ text: sqlText, lineOffset: 0 }];
 }
 
-async function runMssql(c: ResolvedConnection, sqlText: string, maxRows: number): Promise<QueryResult> {
+async function runMssql(
+  c: ResolvedConnection,
+  sqlText: string,
+  maxRows: number,
+  noTimeout = false,
+): Promise<QueryResult> {
   const start = Date.now();
   return withPool(c, async (pool) => {
     let lastSet: unknown[][] | undefined;
@@ -214,7 +223,7 @@ async function runMssql(c: ResolvedConnection, sqlText: string, maxRows: number)
       durationMs: Date.now() - start,
       truncated: false,
     };
-  });
+  }, noTimeout ? 0 : undefined);
 }
 
 function toInt(v: unknown, fallback: number) {
@@ -229,7 +238,7 @@ export const mssqlDriver: DriverAdapter = {
       await withPool(c, async (pool) => pool.request().query("SELECT 1"));
       return { ok: true, message: "Conexión exitosa", latencyMs: Date.now() - start };
     } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : String(e) };
+      return { ok: false, message: errorText(e) };
     }
   },
 
@@ -552,12 +561,12 @@ export const mssqlDriver: DriverAdapter = {
     });
   },
 
-  async runQuery(c, sqlText) {
+  async runQuery(c, sqlText, options) {
     // `options.schema` is intentionally ignored: the app's "schema" is a
     // schema inside the current database (that's what listSchemas returns),
     // and SQL Server has no per-session default schema to switch to. The
     // old `USE [schema]` failed with "Database '…' does not exist".
-    return runMssql(c, sqlText, QUERY_LIMIT);
+    return runMssql(c, sqlText, QUERY_LIMIT, options?.noTimeout);
   },
 
   async fetchTableData(c, schema, name, options) {

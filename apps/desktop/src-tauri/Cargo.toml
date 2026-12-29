@@ -50,6 +50,8 @@ tokio-util = { version = "0.7", features = ["compat"] }
 # this adds no new crates.
 rustls = "0.23"
 tokio-rustls = "0.26"
+# Root certificates for "Verificar certificado" (same ones mysql_async uses).
+webpki-roots = "0.26"
 rust_decimal = { version = "1", features = ["db-tokio-postgres"] }
 
 [features]

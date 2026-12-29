@@ -114,6 +114,7 @@ export const webTransport: Transport = {
         sql,
         schema: options?.schema,
         database: options?.database,
+        noTimeout: options?.noTimeout,
         params: options?.params,
       }),
     }),

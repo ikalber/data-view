@@ -16,10 +16,25 @@ import type {
   TableDetails,
   TestConnectionResult,
 } from "@data-view/core";
+import { VERIFY_CERTIFICATE_OPTION } from "@data-view/core";
 
 /** Server-side connection that includes the decrypted password. */
 export interface ResolvedConnection extends ConnectionConfig {
   password: string;
+}
+
+export function verifiesCertificate(c: ResolvedConnection): boolean {
+  return c.options?.[VERIFY_CERTIFICATE_OPTION] === "true";
+}
+
+/** Node reports a host with several addresses (localhost → ::1, 127.0.0.1)
+ * that refuses the connection as an AggregateError with an empty message. */
+export function errorText(e: unknown): string {
+  if (e instanceof AggregateError && !e.message) {
+    return e.errors.map(errorText).join(" · ");
+  }
+  if (!(e instanceof Error)) return String(e);
+  return e.message || (e as Error & { code?: string }).code || e.name;
 }
 
 export interface TableBatch {

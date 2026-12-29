@@ -1357,6 +1357,9 @@ async fn pg_ssl_connection() {
     .await
     .unwrap();
     assert_eq!(r.rows, vec![vec![json!(true)]]);
+    // Certificate verification is opt-in and rejects the self-signed cert.
+    c.options.insert("verifyCertificate".into(), "true".into());
+    assert!(!db::test(&c).await.unwrap().ok);
 }
 
 #[tokio::test]
@@ -1397,6 +1400,9 @@ async fn mssql_ssl_connection() {
     c.options
         .insert("trustServerCertificate".into(), "false".into());
     assert!(!db::test(&c).await.unwrap().ok);
+    c.options.clear();
+    c.options.insert("verifyCertificate".into(), "true".into());
+    assert!(!db::test(&c).await.unwrap().ok);
 }
 
 #[tokio::test]
@@ -1410,6 +1416,8 @@ async fn mysql_ssl_connection() {
         .unwrap();
     let cipher = r.rows[0][1].as_str().unwrap_or("");
     assert!(!cipher.is_empty(), "connection is not encrypted");
+    c.options.insert("verifyCertificate".into(), "true".into());
+    assert!(!db::test(&c).await.unwrap().ok);
 }
 
 // ── Database administration (statements built by packages/ui/admin-sql) ────

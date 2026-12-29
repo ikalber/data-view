@@ -33,11 +33,10 @@ async fn connect(c: &ResolvedConnection) -> AppResult<MsClient> {
     config.authentication(AuthMethod::sql_server(&c.username, &c.password));
     if c.ssl {
         config.encryption(EncryptionLevel::Required);
-        // SQL Server ships a self-signed certificate and the UI has no way to
-        // set `trustServerCertificate`, so encrypt without verifying by
-        // default (same as sslmode=require on Postgres); an explicit
-        // `trustServerCertificate: "false"` option opts into verification.
-        if c.options.get("trustServerCertificate").map(String::as_str) != Some("false") {
+        // SQL Server ships a self-signed certificate, so it's only verified on
+        // request. `trustServerCertificate: "false"` is the older option.
+        let legacy = c.options.get("trustServerCertificate").map(String::as_str) == Some("false");
+        if !c.verifies_certificate() && !legacy {
             config.trust_cert();
         }
     } else {

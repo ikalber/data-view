@@ -258,9 +258,13 @@ INSERT INTO dbo.p (n) VALUES (1), (2); INSERT INTO ot.c VALUES (10); INSERT INTO
     expect(await s.rels(db(A))).toHaveLength(5);
     await s.run(plan(true));
     expect((await s.rels(db(A))).map((r) => r.name)).toEqual(["c"]);
-    for (const sql of buildDropPlan(s.conn, schema("ot"), { contents: true }).statements) {
-      await s.q(sql, A);
-    }
+    const dropSchema = { ...buildDropPlan(s.conn, schema("ot"), { contents: true }), database: A };
+    // A procedure keeps the schema alive: its tables must survive too.
+    await s.q("CREATE PROCEDURE ot.pr AS SELECT 1", A);
+    await expect(s.run(dropSchema)).rejects.toThrow();
+    expect((await s.rels(db(A))).map((r) => r.name)).toEqual(["c"]);
+    await s.q("DROP PROCEDURE ot.pr", A);
+    await s.run(dropSchema);
     expect(await s.count("sys.schemas WHERE name = 'ot'", A)).toBe(0);
   });
 
@@ -281,6 +285,18 @@ INSERT INTO dbo.p (n) VALUES (1), (2); INSERT INTO ot.c VALUES (10); INSERT INTO
     expect(await s.config(db(A))).toEqual(after);
     await s.run(buildConfigurePlan(own, db(A), after, before));
     expect(await s.config(db(A))).toEqual(before);
+
+    // `force` gets past other sessions (without it the server gives up after 20 s).
+    const busy = s.q("WAITFOR DELAY '00:00:50'", A).catch(() => "closed");
+    await new Promise((r) => setTimeout(r, 1000));
+    const wanted = { ...before, collation: "Latin1_General_BIN2", access: "READ_ONLY" };
+    await s.run(buildConfigurePlan(own, db(A), before, wanted, { force: true }));
+    expect(await busy).toBe("closed");
+    expect(await s.config(db(A))).toEqual(wanted);
+    await s.run(buildConfigurePlan(own, db(A), wanted, before, { force: true }));
+    expect(
+      await s.count(`sys.databases WHERE name = '${A.replace("'", "''")}' AND user_access_desc = 'MULTI_USER'`),
+    ).toBe(1);
 
     await s.run(buildRenamePlan(own, db(A), B, { force: true }));
     expect(await s.count(`sys.databases WHERE name = '${B}' AND user_access_desc = 'MULTI_USER'`)).toBe(1);

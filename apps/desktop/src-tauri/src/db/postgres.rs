@@ -32,7 +32,7 @@ async fn connect(c: &ResolvedConnection) -> AppResult<Client> {
     if c.ssl {
         // sslmode=require: encrypt, fail if the server doesn't offer TLS.
         cfg.ssl_mode(SslMode::Require);
-        let tls = MakeRustlsConnect::new()
+        let tls = MakeRustlsConnect::new(c.verifies_certificate())
             .map_err(|e| AppError::msg(format!("No se pudo inicializar TLS: {e}")))?;
         let (client, conn) = cfg.connect(tls).await?;
         tokio::spawn(async move {

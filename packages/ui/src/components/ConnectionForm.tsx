@@ -6,6 +6,8 @@ import clsx from "clsx";
 import {
   defaultPort,
   driverLabel,
+  trimConnectionInput,
+  VERIFY_CERTIFICATE_OPTION,
   type ConnectionInput,
   type DatabaseDriver,
   type Folder,
@@ -108,7 +110,7 @@ export function ConnectionForm({ folders, tags, initial, onCancel, onSaved }: Pr
     setError(null);
     const seq = ++testSeqRef.current;
     try {
-      const res = await transport.testConnection(form);
+      const res = await transport.testConnection(trimConnectionInput(form));
       if (seq === testSeqRef.current) setTest(res);
     } catch (e) {
       if (seq === testSeqRef.current) {
@@ -128,7 +130,7 @@ export function ConnectionForm({ folders, tags, initial, onCancel, onSaved }: Pr
     setBusy(true);
     setError(null);
     try {
-      const saved = await transport.saveConnection(form);
+      const saved = await transport.saveConnection(trimConnectionInput(form));
       onSaved(saved.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -229,6 +231,28 @@ export function ConnectionForm({ folders, tags, initial, onCancel, onSaved }: Pr
             onChange={(e) => update("ssl", e.target.checked)}
           />
         </div>
+        {form.ssl && (
+          <div className="dv-form-row">
+            <label htmlFor="dv-verify-certificate">Verificar certificado</label>
+            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <input
+                id="dv-verify-certificate"
+                type="checkbox"
+                checked={form.options?.[VERIFY_CERTIFICATE_OPTION] === "true"}
+                onChange={(e) => {
+                  const { [VERIFY_CERTIFICATE_OPTION]: _, ...rest } = form.options ?? {};
+                  update(
+                    "options",
+                    e.target.checked ? { ...rest, [VERIFY_CERTIFICATE_OPTION]: "true" } : rest,
+                  );
+                }}
+              />
+              <span className="dv-text-mute" style={{ fontSize: fs(12) }}>
+                Rechaza certificados autofirmados o de otro host.
+              </span>
+            </span>
+          </div>
+        )}
         <div className="dv-form-row">
           <label>Carpeta</label>
           <select

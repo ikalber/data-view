@@ -22,6 +22,7 @@ import type {
   ResolvedConnection,
   TableBatch,
 } from "./types";
+import { errorText, verifiesCertificate } from "./types";
 
 const QUERY_LIMIT = 5000;
 
@@ -53,15 +54,17 @@ const pgTypeOverrides: CustomTypesConfig = {
   }) as CustomTypesConfig["getTypeParser"],
 };
 
-function clientConfig(c: ResolvedConnection): ClientConfig {
+function clientConfig(c: ResolvedConnection, noTimeout = false): ClientConfig {
   return {
     host: c.host,
     port: c.port,
     database: c.database,
     user: c.username,
     password: c.password,
-    ssl: c.ssl ? { rejectUnauthorized: false } : undefined,
-    statement_timeout: 60_000,
+    ssl: c.ssl ? { rejectUnauthorized: verifiesCertificate(c) } : undefined,
+    // pg waits forever by default when the host doesn't answer.
+    connectionTimeoutMillis: 10_000,
+    statement_timeout: noTimeout ? undefined : 60_000,
     application_name: "data-view",
     types: pgTypeOverrides,
   };
@@ -87,8 +90,12 @@ function enrichPgError(e: unknown, sqlText?: string): unknown {
   return pe;
 }
 
-async function withClient<T>(c: ResolvedConnection, fn: (client: Client) => Promise<T>): Promise<T> {
-  const client = new Client(clientConfig(c));
+async function withClient<T>(
+  c: ResolvedConnection,
+  fn: (client: Client) => Promise<T>,
+  noTimeout = false,
+): Promise<T> {
+  const client = new Client(clientConfig(c, noTimeout));
   await client.connect();
   try {
     return await fn(client);
@@ -196,7 +203,7 @@ export const postgresDriver: DriverAdapter = {
       await withClient(c, async (client) => client.query("SELECT 1"));
       return { ok: true, message: "Conexión exitosa", latencyMs: Date.now() - start };
     } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : String(e) };
+      return { ok: false, message: errorText(e) };
     }
   },
 
@@ -262,45 +269,41 @@ export const postgresDriver: DriverAdapter = {
 
   async getConnectionOverview(c) {
     return withClient(c, async (client) => {
-      // Fan out the cheap server-level queries in parallel — each is a single
-      // round-trip on the same connection. pg lets you queue queries without
-      // pipelining giving up much, and the wall-clock dominates.
-      const [meta, dbs, activity, settings] = await Promise.all([
-        client.query<{
-          version: string;
-          current_database: string;
-          current_user: string;
-          server_time: string;
-          uptime_seconds: string;
-        }>(
-          `SELECT version() AS version,
-                  current_database() AS current_database,
-                  current_user AS current_user,
-                  -- ISO-8601 UTC: now()::text ("… 03:11:43.12+00") is
-                  -- "Invalid Date" for Safari's Date parser.
-                  to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS server_time,
-                  EXTRACT(EPOCH FROM (now() - pg_postmaster_start_time()))::bigint AS uptime_seconds`,
-        ),
-        client.query<{
-          name: string;
-          size_bytes: string | null;
-          is_template: boolean;
-        }>(
-          `SELECT d.datname AS name,
-                  CASE WHEN has_database_privilege(d.datname, 'CONNECT')
-                       THEN pg_database_size(d.datname) END AS size_bytes,
-                  d.datistemplate AS is_template
-           FROM pg_database d
-           WHERE NOT d.datistemplate OR d.datname IN ('template0', 'template1')
-           ORDER BY d.datname`,
-        ),
-        client.query<{ active: string }>(
-          `SELECT count(*)::bigint AS active FROM pg_stat_activity WHERE state IS NOT NULL`,
-        ),
-        client.query<{ setting: string }>(
-          `SELECT setting FROM pg_settings WHERE name = 'max_connections'`,
-        ),
-      ]);
+      // One after the other: a pg client runs a single query at a time.
+      const meta = await client.query<{
+        version: string;
+        current_database: string;
+        current_user: string;
+        server_time: string;
+        uptime_seconds: string;
+      }>(
+        `SELECT version() AS version,
+                current_database() AS current_database,
+                current_user AS current_user,
+                -- ISO-8601 UTC: now()::text ("… 03:11:43.12+00") is
+                -- "Invalid Date" for Safari's Date parser.
+                to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS server_time,
+                EXTRACT(EPOCH FROM (now() - pg_postmaster_start_time()))::bigint AS uptime_seconds`,
+      );
+      const dbs = await client.query<{
+        name: string;
+        size_bytes: string | null;
+        is_template: boolean;
+      }>(
+        `SELECT d.datname AS name,
+                CASE WHEN has_database_privilege(d.datname, 'CONNECT')
+                     THEN pg_database_size(d.datname) END AS size_bytes,
+                d.datistemplate AS is_template
+         FROM pg_database d
+         WHERE NOT d.datistemplate OR d.datname IN ('template0', 'template1')
+         ORDER BY d.datname`,
+      );
+      const activity = await client.query<{ active: string }>(
+        `SELECT count(*)::bigint AS active FROM pg_stat_activity WHERE state IS NOT NULL`,
+      );
+      const settings = await client.query<{ setting: string }>(
+        `SELECT setting FROM pg_settings WHERE name = 'max_connections'`,
+      );
 
       const databases = dbs.rows.map((row) => ({
         name: row.name,
@@ -489,7 +492,7 @@ export const postgresDriver: DriverAdapter = {
   },
 
   async runQuery(c, sql, options) {
-    return runPg(c, sql, options?.schema, options?.params, QUERY_LIMIT);
+    return runPg(c, sql, options?.schema, options?.params, QUERY_LIMIT, options?.noTimeout);
   },
 
   async fetchTableData(c, schema, name, options) {
@@ -634,6 +637,7 @@ async function runPg(
   schema: string | undefined,
   params: unknown[] | undefined,
   maxRows: number,
+  noTimeout = false,
 ): Promise<QueryResult> {
   return withClient(c, async (client) => {
     if (schema) {
@@ -648,7 +652,7 @@ async function runPg(
       throw enrichPgError(e, sql);
     }
     return shapeResult(r, Date.now() - start, maxRows);
-  });
+  }, noTimeout);
 }
 
 // Integer columns fed by a sequence (`nextval('…'::regclass)`) are emitted as

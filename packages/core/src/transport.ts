@@ -235,6 +235,9 @@ export interface RunQueryOptions {
    * session is bound to one database: working inside another one, or
    * dropping/renaming the connection's own (which must run from elsewhere). */
   database?: string;
+  /** Don't cut the query off after a minute (the web drivers' default):
+   * VACUUM, OPTIMIZE or index rebuilds on big tables take longer. */
+  noTimeout?: boolean;
   params?: unknown[];
 }
 

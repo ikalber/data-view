@@ -22,6 +22,7 @@ import type {
   ResolvedConnection,
   TableBatch,
 } from "./types";
+import { errorText, verifiesCertificate } from "./types";
 
 const QUERY_LIMIT = 5000;
 
@@ -52,7 +53,12 @@ function connectionOptions(
     // the UI only has an SSL on/off switch, and with mysql2's default
     // verification any self-signed server (the MySQL default) failed.
     ssl: c.ssl
-      ? { rejectUnauthorized: c.options?.rejectUnauthorized === "true" }
+      ? {
+          rejectUnauthorized:
+            verifiesCertificate(c) || c.options?.rejectUnauthorized === "true",
+          // Without it mysql2 checks the chain but not the host name.
+          verifyIdentity: verifiesCertificate(c),
+        }
       : undefined,
     connectTimeout: 10_000,
     rowsAsArray: true,
@@ -180,7 +186,7 @@ export const mysqlDriver: DriverAdapter = {
       await withConn(c, async (conn) => conn.query("SELECT 1"));
       return { ok: true, message: "Conexión exitosa", latencyMs: Date.now() - start };
     } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : String(e) };
+      return { ok: false, message: errorText(e) };
     }
   },
 

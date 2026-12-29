@@ -12,6 +12,7 @@ import {
   buildRenamePlan,
   buildTruncateAllPlan,
   configFields,
+  configNeedsExclusive,
   configOptionsPlan,
   configValuesPlan,
   isConnectionDatabase,
@@ -129,7 +130,7 @@ export function DatabaseAdminModal({ connection, action, target, onClose, onDone
         }
         case "configure":
           return {
-            plan: before ? buildConfigurePlan(connection, target, before, values) : null,
+            plan: before ? buildConfigurePlan(connection, target, before, values, { force }) : null,
             planError: null,
           };
       }
@@ -140,10 +141,32 @@ export function DatabaseAdminModal({ connection, action, target, onClose, onDone
 
   async function execute() {
     if (!plan) return;
-    for (const sql of plan.statements) {
-      const result = await transport.runQuery(connection.id, sql, { database: plan.database });
-      const failed = maintenanceError(result);
-      if (failed) throw new Error(failed);
+    let done = 0;
+    try {
+      for (const sql of plan.statements) {
+        const result = await transport.runQuery(connection.id, sql, {
+          database: plan.database,
+          // These go through whole tables; the rest is quick or stuck.
+          noTimeout: needsTables,
+        });
+        const failed = maintenanceError(result);
+        if (failed) throw new Error(failed);
+        done += 1;
+      }
+    } catch (e) {
+      if (action !== "configure" || done === 0) throw e;
+      // Some changes are already in: compare against what the server has now,
+      // so retrying only sends the ones that are missing.
+      const current = configValuesPlan(driver, target);
+      await transport
+        .runQuery(connection.id, current.statements[0]!, { database: current.database })
+        .then((r) => setBefore(parseConfigValues(r)))
+        .catch(() => undefined);
+      throw new Error(
+        `Se aplicaron ${done} de ${plan.statements.length} cambios. Falló el siguiente: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      );
     }
     await onDone(action === "rename" ? newName.trim() : undefined);
   }
@@ -226,7 +249,10 @@ export function DatabaseAdminModal({ connection, action, target, onClose, onDone
             }
           />
         )}
-        {(action === "drop" || action === "rename") && sessionsToggle && (
+        {((sessionsToggle && (action === "drop" || action === "rename")) ||
+          (action === "configure" &&
+            before &&
+            configNeedsExclusive(driver, target, before, values))) && (
           <Check
             label="Cerrar las conexiones activas"
             checked={force}

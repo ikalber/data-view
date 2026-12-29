@@ -362,7 +362,6 @@ describe.skipIf(!URL_)("mysql adapter (integration)", () => {
     await exec(`SET SESSION cte_max_recursion_depth = 100000`);
     await exec(`INSERT INTO ${S}.big_t WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 50000)
                 SELECT n, REPEAT('x', 200) FROM seq`);
-    const before = Number(await scalar("SELECT COUNT(*) FROM information_schema.processlist"));
     const started = Date.now();
     for await (const b of driver.iterateTable(conn, { schema: S, name: "big_t", batchSize: 100 })) {
       expect(b.rows.length).toBe(100);
@@ -371,8 +370,11 @@ describe.skipIf(!URL_)("mysql adapter (integration)", () => {
     expect(Date.now() - started).toBeLessThan(10_000);
     // Give the server a moment to reap the closed socket.
     await new Promise((r) => setTimeout(r, 300));
-    const after = Number(await scalar("SELECT COUNT(*) FROM information_schema.processlist"));
-    expect(after).toBeLessThanOrEqual(before);
+    // Only our own query: other test files use the same server in parallel.
+    const left = await scalar(
+      "SELECT COUNT(*) FROM information_schema.processlist WHERE id <> CONNECTION_ID() AND info LIKE '%big_t%'",
+    );
+    expect(Number(left)).toBe(0);
   });
 
   // ── DDL generation round-trip ─────────────────────────────────────────

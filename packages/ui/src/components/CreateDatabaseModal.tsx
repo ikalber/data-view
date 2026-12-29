@@ -1,9 +1,14 @@
 "use client";
 
 import { fs } from "../font-scale";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ConnectionConfig } from "@data-view/core";
-import { buildCreateDatabaseSql } from "../admin-sql";
+import {
+  buildCreateDatabaseSql,
+  configOptionsPlan,
+  parseConfigOptions,
+  type ConfigOption,
+} from "../admin-sql";
 import { useTransport } from "../transport-context";
 
 interface Props {
@@ -31,6 +36,7 @@ export function CreateDatabaseModal({
   const [template, setTemplate] = useState("");
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [options, setOptions] = useState<ConfigOption[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const isMysql = connection.driver === "mysql";
@@ -41,6 +47,25 @@ export function CreateDatabaseModal({
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  // Suggestions (owners, charsets, collations) read from the server. Optional:
+  // without them the fields are still plain text inputs.
+  const optionsKind = isMysql || isServerDatabase ? "database" : "schema";
+  useEffect(() => {
+    let cancel = false;
+    const plan = configOptionsPlan(connection.driver, { kind: optionsKind, name: "" });
+    transport
+      .runQuery(connection.id, plan.statements[0]!, { database: plan.database })
+      .then((r) => !cancel && setOptions(parseConfigOptions(r)))
+      .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, [transport, connection.id, connection.driver, optionsKind]);
+  const suggest = (field: string, parent = "") =>
+    options
+      .filter((o) => o.field === field && (!parent || o.parent === parent))
+      .map((o) => o.value);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -67,7 +92,7 @@ export function CreateDatabaseModal({
           template: template.trim(),
           collation: collation.trim(),
         });
-        await transport.runQuery(connection.id, sql);
+        await transport.runQuery(connection.id, sql, { noTimeout: true });
         onCreated(trimmed);
         return;
       }
@@ -133,49 +158,34 @@ export function CreateDatabaseModal({
 
           {isMysql && (
             <>
-              <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
-                <span>Character set (opcional)</span>
-                <input
-                  type="text"
-                  className="dv-input"
-                  value={charset}
-                  onChange={(e) => setCharset(e.target.value)}
-                  placeholder="utf8mb4"
-                  disabled={running}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
-              <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
-                <span>Collation (opcional)</span>
-                <input
-                  type="text"
-                  className="dv-input"
-                  value={collation}
-                  onChange={(e) => setCollation(e.target.value)}
-                  placeholder="utf8mb4_unicode_ci"
-                  disabled={running}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
+              <OptionalText
+                label="Character set (opcional)"
+                value={charset}
+                onChange={setCharset}
+                placeholder="utf8mb4"
+                disabled={running}
+                suggestions={suggest("charset")}
+              />
+              <OptionalText
+                label="Collation (opcional)"
+                value={collation}
+                onChange={setCollation}
+                placeholder="utf8mb4_unicode_ci"
+                disabled={running}
+                suggestions={suggest("collation", charset.trim())}
+              />
             </>
           )}
 
           {isPostgres && (
-            <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
-              <span>Owner (opcional)</span>
-              <input
-                type="text"
-                className="dv-input"
-                value={owner}
-                onChange={(e) => setOwner(e.target.value)}
-                placeholder="postgres"
-                disabled={running}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
+            <OptionalText
+              label="Owner (opcional)"
+              value={owner}
+              onChange={setOwner}
+              placeholder="postgres"
+              disabled={running}
+              suggestions={suggest("owner")}
+            />
           )}
 
           {isPostgres && isServerDatabase && (
@@ -204,6 +214,7 @@ export function CreateDatabaseModal({
               onChange={setCollation}
               placeholder="Latin1_General_100_CI_AS_SC_UTF8"
               disabled={running}
+              suggestions={suggest("collation")}
             />
           )}
         </div>
@@ -243,13 +254,16 @@ function OptionalText({
   onChange,
   placeholder,
   disabled,
+  suggestions = [],
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
   disabled: boolean;
+  suggestions?: string[];
 }) {
+  const listId = useId();
   return (
     <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
       <span>{label}</span>
@@ -262,7 +276,15 @@ function OptionalText({
         disabled={disabled}
         autoComplete="off"
         spellCheck={false}
+        list={suggestions.length > 0 ? listId : undefined}
       />
+      {suggestions.length > 0 && (
+        <datalist id={listId}>
+          {suggestions.map((v) => (
+            <option key={v} value={v} />
+          ))}
+        </datalist>
+      )}
     </label>
   );
 }

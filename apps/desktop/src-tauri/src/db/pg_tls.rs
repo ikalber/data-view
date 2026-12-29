@@ -3,7 +3,8 @@
 //! Semantics match libpq's `sslmode=require` (and the web driver's
 //! `ssl: { rejectUnauthorized: false }`): the connection is encrypted but the
 //! server certificate isn't verified — managed Postgres services and
-//! self-hosted servers commonly use certificates the OS doesn't trust.
+//! self-hosted servers commonly use certificates the OS doesn't trust. The
+//! connection's `verifyCertificate` option turns full verification on.
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
@@ -71,13 +72,20 @@ pub struct MakeRustlsConnect {
 }
 
 impl MakeRustlsConnect {
-    pub fn new() -> Result<Self, rustls::Error> {
+    pub fn new(verify: bool) -> Result<Self, rustls::Error> {
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let config = ClientConfig::builder_with_provider(provider.clone())
-            .with_safe_default_protocol_versions()?
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(AcceptAnyCert(provider)))
-            .with_no_client_auth();
+        let builder = ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()?;
+        let config = if verify {
+            let mut roots = rustls::RootCertStore::empty();
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            builder.with_root_certificates(roots).with_no_client_auth()
+        } else {
+            builder
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(AcceptAnyCert(provider)))
+                .with_no_client_auth()
+        };
         Ok(Self {
             config: Arc::new(config),
         })

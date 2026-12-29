@@ -13,6 +13,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       params?: unknown[];
       schema?: string;
       database?: string;
+      noTimeout?: boolean;
     };
     if (!body.sql || typeof body.sql !== "string") {
       return NextResponse.json({ error: "sql es requerido" }, { status: 400 });
@@ -27,6 +28,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const result = await getAdapter(conn.driver).runQuery(target, body.sql, {
       schema: body.schema,
       params: body.params,
+      noTimeout: body.noTimeout === true,
     });
     return NextResponse.json(result);
   } catch (e) {

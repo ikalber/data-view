@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { errorText } from "./db/types";
 import { UnauthorizedError } from "./session";
 
 export function fail(e: unknown, fallbackStatus = 500): NextResponse {
@@ -6,7 +7,7 @@ export function fail(e: unknown, fallbackStatus = 500): NextResponse {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   return NextResponse.json(
-    { error: e instanceof Error ? e.message : String(e) },
+    { error: errorText(e) },
     { status: fallbackStatus },
   );
 }

@@ -34,9 +34,11 @@ async fn connect(c: &ResolvedConnection) -> AppResult<Conn> {
         // (or a second local instance) points at a *different* server.
         .prefer_socket(false);
     if c.ssl {
-        // Encrypt without verifying the chain: MySQL ships self-signed certs
-        // by default (same trade-off as the web driver's Postgres SSL).
-        builder = builder.ssl_opts(SslOpts::default().with_danger_accept_invalid_certs(true));
+        // MySQL ships self-signed certs by default, so the chain is only
+        // verified on request (same trade-off as Postgres).
+        builder = builder.ssl_opts(
+            SslOpts::default().with_danger_accept_invalid_certs(!c.verifies_certificate()),
+        );
     }
     let opts: Opts = builder.into();
     match tokio::time::timeout(Duration::from_secs(15), Conn::new(opts)).await {

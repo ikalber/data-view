@@ -164,3 +164,24 @@ describe("tags-repo", () => {
     expect(r.conns.getConnection(alice, c.id)?.tagIds).toEqual([]);
   });
 });
+
+describe("connection input", () => {
+  it("trims pasted spaces, except in the password", () => {
+    const saved = r.conns.saveConnection(alice, {
+      ...base, name: " X ", host: " db.local\n", database: "app ", password: " p ",
+    });
+    expect(saved).toMatchObject({ name: "X", host: "db.local", database: "app" });
+    expect(r.conns.getConnectionWithSecret(alice, saved.id)!.password).toBe(" p ");
+  });
+
+  it("explains a changed master key", () => {
+    const secret = r.crypto.encryptSecret("x");
+    const key = process.env.DATA_VIEW_MASTER_KEY;
+    process.env.DATA_VIEW_MASTER_KEY = Buffer.alloc(32, 9).toString("base64");
+    try {
+      expect(() => r.crypto.decryptSecret(secret)).toThrow(/DATA_VIEW_MASTER_KEY/);
+    } finally {
+      process.env.DATA_VIEW_MASTER_KEY = key;
+    }
+  });
+});

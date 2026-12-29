@@ -4,6 +4,7 @@ import type {
   ConnectionInput,
   TagColor,
 } from "@data-view/core";
+import { trimConnectionInput } from "@data-view/core";
 import { getDb } from "./storage";
 import { decryptSecret, encryptSecret } from "./crypto";
 import { ensureSeedTags } from "./tags-repo";
@@ -114,7 +115,7 @@ export function getConnectionWithSecret(
 
 const DRIVERS = new Set(["postgres", "mysql", "mssql"]);
 
-function validateInput(input: ConnectionInput): void {
+export function validateInput(input: ConnectionInput): void {
   if (!input || typeof input !== "object") throw new Error("Datos de conexión inválidos");
   if (typeof input.name !== "string" || !input.name.trim()) {
     throw new Error("El nombre de la conexión es obligatorio");
@@ -133,6 +134,7 @@ function validateInput(input: ConnectionInput): void {
 
 export function saveConnection(userId: string, input: ConnectionInput): ConnectionConfig {
   validateInput(input);
+  input = trimConnectionInput(input);
   const db = getDb();
   const now = new Date().toISOString();
   const id = input.id ?? randomUUID();

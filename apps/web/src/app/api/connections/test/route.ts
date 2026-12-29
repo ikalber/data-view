@@ -1,24 +1,26 @@
 import { NextResponse } from "next/server";
-import type { ConnectionInput, DatabaseDriver } from "@data-view/core";
+import { trimConnectionInput, type ConnectionInput } from "@data-view/core";
 import { requireUserId } from "@/server/session";
 import { fail } from "@/server/respond";
-import { getConnectionWithSecret } from "@/server/connections-repo";
+import { getConnectionWithSecret, validateInput } from "@/server/connections-repo";
 import { getAdapter } from "@/server/db";
 
 export async function POST(req: Request) {
   try {
     const userId = await requireUserId();
-    const input = (await req.json()) as ConnectionInput;
-    const driver = input?.driver as DatabaseDriver;
-    if (!["postgres", "mysql", "mssql"].includes(driver)) {
-      return NextResponse.json({ error: `Driver no soportado: ${driver}` }, { status: 400 });
+    const body = (await req.json()) as ConnectionInput;
+    try {
+      validateInput(body);
+    } catch (e) {
+      return fail(e, 400);
     }
+    const input = trimConnectionInput(body);
 
     // Editing a saved connection: the form never carries the stored password,
     // so reuse it when left blank — but test the form's host/port/db/user/ssl,
     // not the saved ones, so "Probar" reflects what the user is about to save.
     let storedPassword = "";
-    if (input.id) {
+    if (input.id && !input.password) {
       const saved = getConnectionWithSecret(userId, input.id);
       if (!saved) {
         return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -37,7 +39,7 @@ export async function POST(req: Request) {
       updatedAt: "",
     };
 
-    const result = await getAdapter(driver).testConnection(resolved);
+    const result = await getAdapter(input.driver).testConnection(resolved);
     return NextResponse.json(result);
   } catch (e) {
     return fail(e);

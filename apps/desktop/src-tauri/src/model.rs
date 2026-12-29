@@ -144,6 +144,13 @@ pub struct ResolvedConnection {
     pub options: HashMap<String, String>,
 }
 
+impl ResolvedConnection {
+    /// "Verificar certificado" (VERIFY_CERTIFICATE_OPTION in packages/core).
+    pub fn verifies_certificate(&self) -> bool {
+        self.options.get("verifyCertificate").map(String::as_str) == Some("true")
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TestConnectionResult {

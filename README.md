@@ -53,6 +53,7 @@ Bases de datos soportadas en esta versión: **PostgreSQL · MySQL/MariaDB · SQL
   - **Renombrar** — databases y schemas en Postgres, databases en SQL Server (MySQL no lo soporta).
   - **Mantenimiento** — actualizar estadísticas (`ANALYZE` / `UPDATE STATISTICS`) y optimizar (`VACUUM` / `OPTIMIZE TABLE` / `REBUILD`).
   - **Vaciar** o **eliminar todas las tablas**, y **eliminar** la database/schema.
+  - Vaciar y eliminar tablas se cancelan si otra sesión las tiene bloqueadas más de 30 segundos.
 - **Crear tabla** con editor visual:
   - Selector de tipos por driver (`serial`, `INT AUTO_INCREMENT`, `nvarchar(n)`, `decimal(p,s)`…) con inputs para parámetros (length, precision, scale).
   - Soporte de **ENUM** con editor de chips — en MySQL emite `ENUM(...)`, en Postgres/MSSQL convierte a `CHECK (col IN (...))`.
