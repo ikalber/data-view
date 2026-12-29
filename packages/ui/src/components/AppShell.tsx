@@ -27,6 +27,7 @@ import { useIsomorphicLayoutEffect } from "../use-isomorphic-layout-effect";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ConnectionForm } from "./ConnectionForm";
 import {
+  connectionsUsingDatabase,
   isConnectionDatabase,
   maintenanceDatabase,
   type AdminAction,
@@ -1100,20 +1101,25 @@ export function AppShell({
     if (action === "rename" && newName && target.kind === "schema") {
       if (activeSchema === target.name) setActiveSchema(newName);
     }
-    if (own && (action === "drop" || (action === "rename" && newName))) {
+    if (action === "drop" || (action === "rename" && newName)) {
       // Otherwise every later request would try to log into a missing database.
-      const { createdAt: _c, updatedAt: _u, password: _p, ...input } = conn;
-      try {
-        await transport.saveConnection({
-          ...input,
-          database: newName ?? maintenanceDatabase(conn.driver),
-        });
-        await refresh();
-      } catch (e) {
+      // Other saved connections may point to that same database.
+      const stale = connectionsUsingDatabase(connections, conn, target);
+      const failed: string[] = [];
+      for (const { createdAt: _c, updatedAt: _u, password: _p, ...input } of stale) {
+        try {
+          await transport.saveConnection({
+            ...input,
+            database: newName ?? maintenanceDatabase(conn.driver),
+          });
+        } catch (e) {
+          failed.push(`${input.name} (${e instanceof Error ? e.message : String(e)})`);
+        }
+      }
+      if (stale.length > 0) await refresh();
+      if (failed.length > 0) {
         setError(
-          `La operación se completó, pero no se pudo actualizar la conexión: ${
-            e instanceof Error ? e.message : String(e)
-          }`,
+          `La operación se completó, pero no se pudo actualizar la conexión: ${failed.join(", ")}`,
         );
       }
     }

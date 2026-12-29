@@ -79,6 +79,7 @@ Bases de datos soportadas en esta versión: **PostgreSQL · MySQL/MariaDB · SQL
 ### Conexiones y workspace
 - **Túnel SSH** — para llegar a bases en redes privadas a través de un servidor intermedio (bastión), con contraseña o clave privada (con o sin passphrase). La huella del servidor se confirma la primera vez y, si cambia, la conexión se rechaza. En la web el túnel sale desde el servidor donde corre la app, no desde el navegador.
 - **SSL** con verificación opcional del certificado, también contra una **CA propia** (de tu empresa, Amazon RDS…). En el escritorio, SQL Server admite hasta 10 certificados por archivo.
+- Al renombrar o eliminar una base desde la app, se actualizan todas las conexiones guardadas que apuntan a ella.
 - Multi-conexión con **carpetas** y **tags** (con colores) para organizar.
 - Tags `system` (Test/Producción) seedeados automáticamente.
 - Modo `globalTreeView` para navegar todos los connections desde el sidebar.

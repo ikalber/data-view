@@ -2,7 +2,7 @@
 // empty / drop / maintenance). Pure builders: the UI runs the resulting plan
 // through `transport.runQuery`, so web and desktop share the same behaviour.
 import type { ConnectionConfig, DatabaseDriver, QueryResult } from "@data-view/core";
-import { quoteIdentStrict, quoteString } from "@data-view/core";
+import { quoteIdentStrict, quoteString, sameServer } from "@data-view/core";
 
 /**
  * What an action applies to. On MySQL a schema *is* a database, so targets are
@@ -58,6 +58,15 @@ export function isConnectionDatabase(conn: ConnRef, target: AdminTarget): boolea
   return conn.driver === "mssql"
     ? own.toLowerCase() === target.name.toLowerCase()
     : own === target.name;
+}
+
+/** Saved connections that log into `target`, on the server `conn` reaches. */
+export function connectionsUsingDatabase(
+  all: ConnectionConfig[],
+  conn: ConnectionConfig,
+  target: AdminTarget,
+): ConnectionConfig[] {
+  return all.filter((c) => sameServer(c, conn) && isConnectionDatabase(c, target));
 }
 
 /** Always-present database to run from / fall back to. */

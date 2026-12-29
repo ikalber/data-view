@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { QueryResult } from "@data-view/core";
+import type { ConnectionConfig, QueryResult } from "@data-view/core";
 import {
   buildConfigurePlan,
   buildCreateDatabaseSql,
@@ -7,6 +7,7 @@ import {
   buildDropTablesPlan,
   buildRenamePlan,
   buildTruncateAllPlan,
+  connectionsUsingDatabase,
   listRelationsPlan,
   maintenanceError,
   parseRelations,
@@ -150,5 +151,46 @@ describe("buildDatabaseMenu", () => {
   it("offers rename only where the engine supports it", () => {
     expect(labels("postgres", schema("s"), false, h)).toContain("Renombrar…");
     expect(labels("mysql", db("s"), false, h)).not.toContain("Renombrar…");
+  });
+});
+
+describe("connectionsUsingDatabase", () => {
+  const conn = (id: string, extra: Partial<ConnectionConfig> = {}): ConnectionConfig => ({
+    id,
+    name: id,
+    driver: "postgres",
+    host: "db.local",
+    port: 5432,
+    database: "app",
+    username: "u",
+    folderId: null,
+    tagIds: [],
+    createdAt: "",
+    updatedAt: "",
+    ...extra,
+  });
+  const ids = (all: ConnectionConfig[], from: ConnectionConfig, name = "app") =>
+    connectionsUsingDatabase(all, from, db(name)).map((c) => c.id);
+
+  it("finds every connection to that database, even from another one", () => {
+    const admin = conn("admin", { database: "postgres" });
+    const all = [
+      admin,
+      conn("same"),
+      conn("other-user", { host: "DB.local", username: "reader" }),
+      conn("by-username", { database: "", username: "app" }),
+      conn("other-db", { database: "app2" }),
+      conn("other-host", { host: "db2.local" }),
+      conn("other-port", { port: 5433 }),
+      conn("mysql", { driver: "mysql" }),
+    ];
+    expect(ids(all, admin)).toEqual(["same", "other-user", "by-username"]);
+  });
+
+  it("tells apart the same address behind different SSH servers", () => {
+    const via = (sshHost: string) => ({ options: { sshHost, sshUser: "u" } });
+    const all = [conn("direct"), conn("a", via("a")), conn("a22", { options: { sshHost: "A", sshPort: "22" } }), conn("b", via("b"))];
+    expect(ids(all, all[1]!)).toEqual(["a", "a22"]);
+    expect(ids(all, all[0]!)).toEqual(["direct"]);
   });
 });
