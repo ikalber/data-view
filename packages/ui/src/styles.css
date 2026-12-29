@@ -2868,6 +2868,30 @@ input[type="checkbox"]:disabled:checked {
   padding: 0;
 }
 
+/* Textos largos: la fila y la columna crecen mientras se editan. */
+.dv-table td.is-editing:has(.dv-cell-longtext) {
+  max-width: none;
+}
+
+.dv-cell-longtext {
+  min-width: 380px;
+}
+
+.dv-cell-longtext textarea {
+  min-width: 100%;
+  min-height: 60px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  resize: both;
+}
+
+.dv-cell-longtext small {
+  display: block;
+  padding: 3px 10px 4px;
+  color: var(--dv-text-dim);
+  font-size: calc(10px * var(--dv-font-scale));
+}
+
 .dv-table td.is-dirty {
   background: var(--dv-tone-warn-bg);
   color: var(--dv-tone-warn-fg);

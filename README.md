@@ -63,7 +63,7 @@ Bases de datos soportadas en esta versión: **PostgreSQL · MySQL/MariaDB · SQL
 - **Generar DDL completo**: `CREATE TABLE` + `CREATE INDEX` + `ALTER TABLE ADD CONSTRAINT FK` listo para pegar en otro entorno.
 
 ### Edición de datos
-- **Grilla editable** con doble-clic en celda, navegación con flechas/Ctrl+Flecha, paste de matrices tabuladas.
+- **Grilla editable** con doble-clic en celda, navegación con flechas/Ctrl+Flecha, paste de matrices tabuladas. Los textos largos (`text`, `json`, `varchar(max)`…) se editan en un área de varias líneas.
 - **Insertar filas** en blanco con `+ Agregar fila` y `Ctrl+S` para guardar.
 - **Cell viewer modal** (clic derecho en la grilla / doble-clic en results) — JSON pretty-print con tabs JSON/Texto crudo, info de blobs, copy al clipboard.
 - **Filtrar resultados** — input en el header de `ResultsTable` que filtra filas client-side.

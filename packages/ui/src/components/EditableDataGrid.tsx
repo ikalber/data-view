@@ -26,9 +26,12 @@ import {
 import {
   cellEditorFor,
   fromInputValue,
+  fromTextareaValue,
   hasFraction,
+  isMultiline,
   nativeInputType,
   toInputValue,
+  toTextareaValue,
 } from "../cell-editors";
 
 // Re-exported for existing importers; the implementations live in grid-sql.
@@ -97,6 +100,8 @@ function isReadOnly(col: ColumnInfo | undefined): boolean {
   return false;
 }
 
+type CellElement = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
 type EditingCell =
   | { kind: "edit"; pkKey: string; col: string }
   | { kind: "new"; tempId: string; col: string };
@@ -123,7 +128,7 @@ export function EditableDataGrid({
   // Value when the edit started: a picker round-trip back to it restores this
   // exact string, so no spurious edit is recorded.
   const [initialDraft, setInitialDraft] = useState("");
-  const inputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
+  const inputRef = useRef<CellElement | null>(null);
   // Set when editing starts with a double-click: the date picker / option list
   // opens right away. Keyboard navigation (Ctrl+Arrows) leaves it closed.
   const openPickerRef = useRef(false);
@@ -141,6 +146,12 @@ export function EditableDataGrid({
     const el = inputRef.current;
     el?.focus();
     if (el instanceof HTMLInputElement) el.select();
+    if (el instanceof HTMLTextAreaElement) {
+      // Long texts are edited rather than replaced: with everything selected,
+      // the first keystroke would wipe them.
+      if (el.value.length <= 80 && !isMultiline(el.value)) el.select();
+      else el.setSelectionRange(el.value.length, el.value.length);
+    }
     if (openPickerRef.current) {
       openPickerRef.current = false;
       const hasPicker =
@@ -293,7 +304,7 @@ export function EditableDataGrid({
 
   /** Map a Ctrl+Arrow keydown to a (dr, dc) direction; null otherwise. */
   function ctrlArrowDir(
-    e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+    e: KeyboardEvent<CellElement>,
   ): { dr: number; dc: number } | null {
     if (!e.ctrlKey && !e.metaKey) return null;
     switch (e.key) {
@@ -321,13 +332,14 @@ export function EditableDataGrid({
   }
 
   function onKeyDownExisting(
-    e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+    e: KeyboardEvent<CellElement>,
     pkKey: string,
     col: string,
     original: string,
     rowIdx: number,
   ) {
     if (e.key === "Enter") {
+      if (e.shiftKey && e.currentTarget instanceof HTMLTextAreaElement) return;
       e.preventDefault();
       commitExisting(pkKey, col, original, draft);
     } else if (e.key === "Escape") {
@@ -356,12 +368,13 @@ export function EditableDataGrid({
   }
 
   function onKeyDownNew(
-    e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>,
+    e: KeyboardEvent<CellElement>,
     tempId: string,
     col: string,
     nrIdx: number,
   ) {
     if (e.key === "Enter") {
+      if (e.shiftKey && e.currentTarget instanceof HTMLTextAreaElement) return;
       e.preventDefault();
       commitNew(tempId, col, draft);
     } else if (e.key === "Escape") {
@@ -395,7 +408,7 @@ export function EditableDataGrid({
   }
 
   function onPasteNewCell(
-    e: ClipboardEvent<HTMLInputElement | HTMLSelectElement>,
+    e: ClipboardEvent<CellElement>,
     tempId: string,
     col: string,
   ) {
@@ -403,6 +416,15 @@ export function EditableDataGrid({
     const text = e.clipboardData.getData("text");
     const matrix = parsePasteMatrix(text);
     if (!matrix) return; // single cell — let default paste fill the input
+    // Lines without tabs are a multi-line text for a textarea, unless they were
+    // copied from a spreadsheet (which also puts an HTML table on the clipboard).
+    if (
+      e.currentTarget instanceof HTMLTextAreaElement &&
+      !text.includes("\t") &&
+      !/<table/i.test(e.clipboardData.getData("text/html"))
+    ) {
+      return;
+    }
     e.preventDefault();
     setEditing(null);
     onPasteMatrix(tempId, col, matrix);
@@ -665,10 +687,10 @@ interface CellEditorProps {
   /** Value when the edit started. */
   initial: string;
   setDraft: (v: string) => void;
-  onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => void;
+  onKeyDown: (e: KeyboardEvent<CellElement>) => void;
   onCommit: () => void;
-  inputRef: MutableRefObject<HTMLInputElement | HTMLSelectElement | null>;
-  onPaste?: (e: ClipboardEvent<HTMLInputElement | HTMLSelectElement>) => void;
+  inputRef: MutableRefObject<CellElement | null>;
+  onPaste?: (e: ClipboardEvent<CellElement>) => void;
 }
 
 /** NULL / placeholder entry shared by the select-based editors. */
@@ -685,7 +707,8 @@ function nullOption(colInfo: ColumnInfo | undefined, current: string) {
 }
 
 /** In-cell editor picked from the column type: option list for enums and
- * booleans, native pickers for date/time types, text input otherwise. */
+ * booleans, native pickers for date/time types, textarea for long text, text
+ * input otherwise. */
 function CellEditor({
   driver,
   colName,
@@ -699,7 +722,7 @@ function CellEditor({
   onPaste,
 }: CellEditorProps) {
   const spec = cellEditorFor(driver, colInfo);
-  const assignRef = (el: HTMLInputElement | HTMLSelectElement | null) => {
+  const assignRef = (el: CellElement | null) => {
     inputRef.current = el;
   };
 
@@ -801,6 +824,35 @@ function CellEditor({
             : undefined
         }
       />
+    );
+  }
+
+  // Any value with line breaks needs the textarea, whatever its type: an
+  // <input> drops them.
+  if (spec.kind === "longtext" || isMultiline(initial)) {
+    const shown = toTextareaValue(initial);
+    const lines = shown
+      .split("\n")
+      .reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 50)), 0);
+    return (
+      <div className="dv-cell-longtext">
+        <textarea
+          ref={assignRef}
+          className="dv-cell-input"
+          rows={Math.min(12, Math.max(3, lines))}
+          value={toTextareaValue(draft)}
+          onChange={(e) => setDraft(fromTextareaValue(e.target.value, initial))}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+          onBlur={onCommit}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="off"
+          aria-label={`Editar ${colName}`}
+        />
+        <small>Enter confirma · Shift+Enter nueva línea · Esc cancela</small>
+      </div>
     );
   }
 

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { ColumnInfo } from "@data-view/core";
 import {
   cellEditorFor,
+  fromTextareaValue,
+  toTextareaValue,
   fromInputValue,
   hasFraction,
   toInputValue,
@@ -123,5 +125,26 @@ describe("hasFraction", () => {
   it("spots sub-second digits", () => {
     expect(hasFraction("2024-01-15 10:30:00.5")).toBe(true);
     expect(hasFraction("2024-01-15 10:30:00")).toBe(false);
+  });
+});
+
+describe("long text", () => {
+  const kind = (dataType: string) =>
+    cellEditorFor("postgres", { name: "c", dataType, nullable: true } as ColumnInfo).kind;
+
+  it("uses the textarea for free-form text types only", () => {
+    for (const t of ["text", "LONGTEXT", "ntext", "jsonb", "xml", "nvarchar(max)", "varchar(1000)", "character varying"]) {
+      expect(kind(t), t).toBe("longtext");
+    }
+    for (const t of ["varchar(255)", "character varying(50)", "char(10)", "uuid", "integer", "text[]"]) {
+      expect(kind(t), t).toBe("text");
+    }
+  });
+
+  it("keeps line endings", () => {
+    expect(toTextareaValue("a\r\nb")).toBe("a\nb");
+    expect(fromTextareaValue("a\nb", "a\r\nb")).toBe("a\r\nb");
+    expect(fromTextareaValue("a\nb\nc", "a\r\nb")).toBe("a\r\nb\r\nc");
+    expect(fromTextareaValue("a\nc", "a\nb")).toBe("a\nc");
   });
 });

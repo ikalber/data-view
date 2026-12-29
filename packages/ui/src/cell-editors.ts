@@ -21,6 +21,7 @@ export type CellEditorSpec =
   | { kind: "datetime"; withTz: boolean }
   | { kind: "time"; withTz: boolean }
   | { kind: "year" }
+  | { kind: "longtext" }
   | { kind: "text" };
 
 /** Enum labels: Postgres ones come from describeTable, MySQL ones are
@@ -61,7 +62,34 @@ export function cellEditorFor(
   if (driver !== "postgres" && driver !== "mssql" && /^year\b/.test(dt)) {
     return { kind: "year" };
   }
-  return { kind: "text" };
+  return { kind: isLongTextType(dt) ? "longtext" : "text" };
+}
+
+/** Types meant for free-form text, edited in a textarea. Short VARCHARs keep
+ * the single-line input; 255 is the usual "just a string" length. */
+function isLongTextType(dt: string): boolean {
+  if (/^(tinytext|text|mediumtext|longtext|ntext|citext|jsonb?|xml)\b/.test(dt)) {
+    return true;
+  }
+  const m = /^(?:n?varchar|character varying)\b(?:\s*\(\s*(\d+|max)\s*\))?/.exec(dt);
+  if (!m) return false;
+  return m[1] === undefined || m[1] === "max" || Number(m[1]) > 255;
+}
+
+export function isMultiline(value: string): boolean {
+  return /[\r\n]/.test(value);
+}
+
+/** What a textarea shows for a value: browsers turn CRLF and CR into LF. */
+export function toTextareaValue(value: string): string {
+  return value.replace(/\r\n?/g, "\n");
+}
+
+/** The textarea's text → the string stored in the edit buffer. Undoing every
+ * change gives back `initial` untouched, and CRLF texts stay CRLF. */
+export function fromTextareaValue(text: string, initial: string): string {
+  if (text === toTextareaValue(initial)) return initial;
+  return initial.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text;
 }
 
 /** `2024-01-15`, `2024-01-15 10:30`, `2024-01-15T10:30:00.123456-03:00`… */
