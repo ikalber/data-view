@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import {
   useCallback,
   useEffect,
@@ -798,7 +799,7 @@ export function TablePane({
                   borderRadius: 6,
                   boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
                   padding: 4,
-                  fontSize: 13,
+                  fontSize: fs(13),
                 }}
               >
                 <ActionItem
@@ -1081,7 +1082,7 @@ export function TablePane({
                   </>
                 )}
               </span>
-              <span style={{ fontSize: 12 }}>
+              <span style={{ fontSize: fs(12) }}>
                 <span className="dv-kbd">⌘S</span> /{" "}
                 <span className="dv-kbd">Ctrl+S</span> para guardar
               </span>
@@ -1269,7 +1270,7 @@ function IndexesTab({
           marginBottom: 8,
         }}
       >
-        <span style={{ fontSize: 12, color: "var(--dv-text-dim)" }}>
+        <span style={{ fontSize: fs(12), color: "var(--dv-text-dim)" }}>
           {details.indexes.length} índice
           {details.indexes.length === 1 ? "" : "s"}
         </span>
@@ -1295,7 +1296,7 @@ function IndexesTab({
             alignItems: "end",
           }}
         >
-          <label style={{ display: "grid", gap: 4, fontSize: 11 }}>
+          <label style={{ display: "grid", gap: 4, fontSize: fs(11) }}>
             <span>Nombre (opcional)</span>
             <input
               type="text"
@@ -1308,7 +1309,7 @@ function IndexesTab({
               spellCheck={false}
             />
           </label>
-          <label style={{ display: "grid", gap: 4, fontSize: 11 }}>
+          <label style={{ display: "grid", gap: 4, fontSize: fs(11) }}>
             <span>Columnas</span>
             <input
               type="text"
@@ -1328,7 +1329,7 @@ function IndexesTab({
               display: "flex",
               alignItems: "center",
               gap: 4,
-              fontSize: 11,
+              fontSize: fs(11),
               padding: "8px 0",
             }}
           >
@@ -1462,7 +1463,7 @@ function ActionItem({ label, onClick, destructive }: ActionItemProps) {
         borderRadius: 4,
         cursor: "pointer",
         color: destructive ? "var(--dv-tone-danger-fg)" : "var(--dv-text)",
-        fontSize: 13,
+        fontSize: fs(13),
         fontFamily: "inherit",
       }}
       onMouseEnter={(e) => {

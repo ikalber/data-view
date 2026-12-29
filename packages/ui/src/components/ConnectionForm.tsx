@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import {
@@ -248,7 +249,7 @@ export function ConnectionForm({ folders, tags, initial, onCancel, onSaved }: Pr
         <div className="dv-form-row dv-form-row-stack">
           <label>Etiquetas</label>
           {tags.length === 0 ? (
-            <span className="dv-text-mute" style={{ fontSize: 12 }}>
+            <span className="dv-text-mute" style={{ fontSize: fs(12) }}>
               Aún no hay etiquetas. Creá algunas desde "Gestionar".
             </span>
           ) : (
@@ -279,7 +280,7 @@ export function ConnectionForm({ folders, tags, initial, onCancel, onSaved }: Pr
         {test && (
           <div
             className={test.ok ? "dv-status-ok" : "dv-status-fail"}
-            style={{ fontSize: 12, marginTop: 8 }}
+            style={{ fontSize: fs(12), marginTop: 8 }}
           >
             {test.ok ? "✓" : "✗"} {test.message}
             {test.latencyMs != null && ` (${test.latencyMs}ms)`}

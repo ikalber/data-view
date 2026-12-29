@@ -34,6 +34,10 @@ Bases de datos soportadas en esta versión: **PostgreSQL · MySQL/MariaDB · SQL
 - Multi-cursor, fold gutter, búsqueda nativa (`Ctrl+F`), bracket matching, history (undo/redo).
 - Theme dark/light sincronizado con el `ThemeProvider`.
 
+### Temas
+- **Minimal** y **Hacker**, cada uno con sus variantes de color.
+- **Custom** — temas propios a partir de cualquiera de los anteriores: tipografías, tamaño de la interfaz y de SQL/datos, redondeo y todos los colores, con vista previa en vivo. Se guardan en el dispositivo (`localStorage`).
+
 ### Browser de schemas y tablas
 - Vista por **schema activo** o **árbol** completo del connection.
 - Vista **global** que muestra todos los connections con sus schemas/tablas anidadas.

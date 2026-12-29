@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useRef, useState } from "react";
 
 interface Props {
@@ -87,7 +88,7 @@ export function ConfirmDialog({
       >
         <h2>{title}</h2>
         {message && (
-          <div style={{ marginTop: -6, marginBottom: 14, fontSize: 13 }}>
+          <div style={{ marginTop: -6, marginBottom: 14, fontSize: fs(13) }}>
             {message}
           </div>
         )}
@@ -99,7 +100,7 @@ export function ConfirmDialog({
               alignItems: "flex-start",
               gap: 8,
               marginBottom: 14,
-              fontSize: 12,
+              fontSize: fs(12),
             }}
           >
             <input
@@ -123,7 +124,7 @@ export function ConfirmDialog({
         {children}
 
         {confirmText && (
-          <label style={{ display: "grid", gap: 6, fontSize: 12 }}>
+          <label style={{ display: "grid", gap: 6, fontSize: fs(12) }}>
             <span>
               Para confirmar, escribí{" "}
               <code

@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useMemo, useState } from "react";
 import type { ConnectionConfig, RelationInfo } from "@data-view/core";
 import { sidebarTarget, type AdminAction, type AdminTarget } from "../admin-sql";
@@ -183,10 +184,10 @@ export function OverviewPane({
       {!activeSchema ? (
         <div className="dv-card" style={{ marginTop: 24 }}>
           <div className="dv-card-body">
-            <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 6 }}>
+            <div style={{ fontSize: fs(14), fontWeight: 500, marginBottom: 6 }}>
               Elegí {dbLabel.toLowerCase() === "database" ? "una database" : "un schema"} en el panel izquierdo.
             </div>
-            <div style={{ fontSize: 13, color: "var(--dv-text-dim)" }}>
+            <div style={{ fontSize: fs(13), color: "var(--dv-text-dim)" }}>
               Esta conexión expone {dbLabel.toLowerCase()}s múltiples — seleccioná uno para ver sus tablas y stats.
             </div>
           </div>

@@ -22,7 +22,7 @@ export function App() {
           userArea={
             <span
               style={{
-                fontSize: 11,
+                fontSize: "calc(11px * var(--dv-font-scale))",
                 color: "var(--dv-text-mute)",
                 fontFamily: "var(--dv-mono)",
                 textTransform: "uppercase",

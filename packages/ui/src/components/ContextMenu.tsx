@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export interface ContextMenuItem {
@@ -96,7 +97,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
         borderRadius: 6,
         boxShadow: "0 8px 24px rgba(0, 0, 0, 0.25)",
         padding: 4,
-        fontSize: 13,
+        fontSize: fs(13),
       }}
       // Prevent the browser's native menu from also opening if the user
       // right-clicks on a menu item by mistake.
@@ -142,7 +143,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
                 : destructive
                 ? "var(--dv-tone-danger-fg)"
                 : "var(--dv-text)",
-              fontSize: 13,
+              fontSize: fs(13),
               fontFamily: "inherit",
               textAlign: "left",
             }}
@@ -160,7 +161,7 @@ export function ContextMenu({ x, y, items, onClose }: Props) {
             {item.hint && (
               <span
                 style={{
-                  fontSize: 11,
+                  fontSize: fs(11),
                   color: "var(--dv-text-mute)",
                   fontFamily: "var(--dv-mono)",
                 }}

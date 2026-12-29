@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import {
   useCallback,
   useEffect,
@@ -415,7 +416,7 @@ export function QueryEditor({
                 </>
               )}
               {filteredUser.length === 0 && filteredSystem.length === 0 && (
-                <div className="dv-empty" style={{ padding: 14, fontSize: 12 }}>
+                <div className="dv-empty" style={{ padding: 14, fontSize: fs(12) }}>
                   Sin resultados.
                 </div>
               )}
@@ -486,7 +487,7 @@ export function QueryEditor({
           {filesOpen && (
             <div className="dv-sql-files-popover" role="menu">
               {sortedFiles.length === 0 ? (
-                <div className="dv-empty" style={{ padding: 14, fontSize: 12 }}>
+                <div className="dv-empty" style={{ padding: 14, fontSize: fs(12) }}>
                   Sin archivos guardados.
                 </div>
               ) : (

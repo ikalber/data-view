@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import clsx from "clsx";
 import type { ConnectionConfig } from "@data-view/core";
 
@@ -26,7 +27,7 @@ export function ConnectionList({ connections, activeId, onSelect, onAdd }: Props
       </div>
       <div className="dv-sidebar-list">
         {connections.length === 0 ? (
-          <div className="dv-empty" style={{ padding: 24, fontSize: 12 }}>
+          <div className="dv-empty" style={{ padding: 24, fontSize: fs(12) }}>
             Sin conexiones todavía.
           </div>
         ) : (

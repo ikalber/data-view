@@ -60,16 +60,6 @@ function dialectFor(driver: DatabaseDriver | null): SQLDialect {
   }
 }
 
-/** Variants in `theme-context.tsx` that should use a dark CodeMirror theme.
- * The minimal/light and minimal/sepia variants stay on the light theme. */
-const DARK_VARIANTS = new Set([
-  "dark",
-  "magenta",
-  "matrix",
-  "cyan",
-  "amber",
-]);
-
 /** Hoisted so the prop is referentially stable: @uiw/react-codemirror
  * reconfigures the whole editor whenever `basicSetup` changes identity. */
 const BASIC_SETUP = {
@@ -108,9 +98,8 @@ export const SqlCodeEditor = forwardRef<SqlEditorHandle, Props>(function SqlCode
   connectionId,
   schemas,
 }, forwardedRef) {
-  const { variant } = useTheme();
+  const { isDark } = useTheme();
   const transport = useTransport();
-  const isDark = DARK_VARIANTS.has(variant);
   const cmRef = useRef<ReactCodeMirrorRef>(null);
 
   // Parents pass fresh closures on every render. Route them through refs so

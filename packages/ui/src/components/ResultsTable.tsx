@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useMemo, useState } from "react";
 import clsx from "clsx";
 import type { CellValue, QueryResult } from "@data-view/core";
@@ -66,9 +67,9 @@ export function ResultsTable({ result }: { result: QueryResult | null }) {
           placeholder="Filtrar filas… (búsqueda local)"
           autoComplete="off"
           spellCheck={false}
-          style={{ flex: 1, maxWidth: 360, fontSize: 12, padding: "4px 8px" }}
+          style={{ flex: 1, maxWidth: 360, fontSize: fs(12), padding: "4px 8px" }}
         />
-        <span style={{ fontSize: 11, color: "var(--dv-text-dim)" }}>
+        <span style={{ fontSize: fs(11), color: "var(--dv-text-dim)" }}>
           {filter
             ? `${filteredRows.length} de ${result.rows.length} filas`
             : `${result.rows.length} filas`}

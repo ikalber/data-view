@@ -10,6 +10,7 @@ export {
   type MinimalVariant,
   type HackerVariant,
 } from "./theme-context";
+export type { CustomTheme } from "./custom-theme";
 export { AppShell } from "./components/AppShell";
 export type { DroppedFile, FileDropListener } from "./components/AppShell";
 export { Topbar } from "./components/Topbar";

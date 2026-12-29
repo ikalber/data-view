@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useRef, useState } from "react";
 import type { ConnectionConfig } from "@data-view/core";
 import { buildCreateDatabaseSql } from "../admin-sql";
@@ -99,7 +100,7 @@ export function CreateDatabaseModal({
         <h2>{`Crear ${what}`}</h2>
         <div
           style={{
-            fontSize: 12,
+            fontSize: fs(12),
             color: "var(--dv-text-dim)",
             marginTop: -10,
             marginBottom: 16,
@@ -109,7 +110,7 @@ export function CreateDatabaseModal({
         </div>
 
         <div style={{ display: "grid", gap: 12 }}>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
             <span>Nombre del {what}</span>
             <input
               ref={inputRef}
@@ -132,7 +133,7 @@ export function CreateDatabaseModal({
 
           {isMysql && (
             <>
-              <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+              <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
                 <span>Character set (opcional)</span>
                 <input
                   type="text"
@@ -145,7 +146,7 @@ export function CreateDatabaseModal({
                   spellCheck={false}
                 />
               </label>
-              <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+              <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
                 <span>Collation (opcional)</span>
                 <input
                   type="text"
@@ -162,7 +163,7 @@ export function CreateDatabaseModal({
           )}
 
           {isPostgres && (
-            <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+            <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
               <span>Owner (opcional)</span>
               <input
                 type="text"
@@ -250,7 +251,7 @@ function OptionalText({
   disabled: boolean;
 }) {
   return (
-    <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+    <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
       <span>{label}</span>
       <input
         type="text"

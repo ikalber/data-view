@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useMemo, useState } from "react";
 import clsx from "clsx";
 import type { ConnectionConfig } from "@data-view/core";
@@ -156,12 +157,12 @@ export function HistoryPane({
       {filtered.length === 0 ? (
         <div className="dv-card" style={{ marginTop: 16 }}>
           <div className="dv-card-body">
-            <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 6 }}>
+            <div style={{ fontSize: fs(14), fontWeight: 500, marginBottom: 6 }}>
               {entries.length === 0
                 ? "Todavía no hay queries"
                 : "Sin resultados"}
             </div>
-            <div style={{ fontSize: 13, color: "var(--dv-text-dim)" }}>
+            <div style={{ fontSize: fs(13), color: "var(--dv-text-dim)" }}>
               {entries.length === 0
                 ? "Ejecutá algo desde el SQL Editor y va a quedar registrado acá."
                 : "Probá ajustar los filtros o limpiar el buscador."}

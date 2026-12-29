@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import type {
   ConnectionConfig,
@@ -608,7 +609,7 @@ export function CreateTableModal({
         <h2>Crear tabla</h2>
         <div
           style={{
-            fontSize: 12,
+            fontSize: fs(12),
             color: "var(--dv-text-dim)",
             marginTop: -10,
             marginBottom: 16,
@@ -618,7 +619,7 @@ export function CreateTableModal({
         </div>
 
         <div style={{ display: "grid", gap: 12, gridTemplateColumns: "1fr 1fr" }}>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
             <span>{SCHEMA_LABEL[driver]}</span>
             {userSchemas.length > 0 ? (
               <select
@@ -646,7 +647,7 @@ export function CreateTableModal({
               />
             )}
           </label>
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
             <span>Nombre de tabla</span>
             <input
               type="text"
@@ -664,7 +665,7 @@ export function CreateTableModal({
         <div
           style={{
             marginTop: 16,
-            fontSize: 12,
+            fontSize: fs(12),
             color: "var(--dv-text-dim)",
             display: "flex",
             justifyContent: "space-between",
@@ -691,7 +692,7 @@ export function CreateTableModal({
           }}
         >
           <table
-            style={{ width: "100%", fontSize: 12, borderCollapse: "collapse" }}
+            style={{ width: "100%", fontSize: fs(12), borderCollapse: "collapse" }}
           >
             <thead>
               <tr style={{ background: "var(--dv-panel-2)", textAlign: "left" }}>
@@ -848,7 +849,7 @@ export function CreateTableModal({
               padding: 0,
               cursor: "pointer",
               color: "var(--dv-text-dim)",
-              fontSize: 12,
+              fontSize: fs(12),
               fontFamily: "inherit",
               display: "flex",
               alignItems: "center",
@@ -871,7 +872,7 @@ export function CreateTableModal({
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    fontSize: 12,
+                    fontSize: fs(12),
                     color: "var(--dv-text-dim)",
                     marginBottom: 6,
                   }}
@@ -894,7 +895,7 @@ export function CreateTableModal({
                 {foreignKeys.length === 0 ? (
                   <div
                     style={{
-                      fontSize: 11,
+                      fontSize: fs(11),
                       color: "var(--dv-text-mute)",
                       fontStyle: "italic",
                       padding: "8px 4px",
@@ -913,7 +914,7 @@ export function CreateTableModal({
                     <table
                       style={{
                         width: "100%",
-                        fontSize: 12,
+                        fontSize: fs(12),
                         borderCollapse: "collapse",
                       }}
                     >
@@ -1140,7 +1141,7 @@ export function CreateTableModal({
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    fontSize: 12,
+                    fontSize: fs(12),
                     color: "var(--dv-text-dim)",
                     marginBottom: 6,
                   }}
@@ -1160,7 +1161,7 @@ export function CreateTableModal({
                 {indexes.length === 0 ? (
                   <div
                     style={{
-                      fontSize: 11,
+                      fontSize: fs(11),
                       color: "var(--dv-text-mute)",
                       fontStyle: "italic",
                       padding: "8px 4px",
@@ -1179,7 +1180,7 @@ export function CreateTableModal({
                     <table
                       style={{
                         width: "100%",
-                        fontSize: 12,
+                        fontSize: fs(12),
                         borderCollapse: "collapse",
                       }}
                     >
@@ -1382,7 +1383,7 @@ function TypeCell({
               style={{
                 display: "grid",
                 gap: 2,
-                fontSize: 10,
+                fontSize: fs(10),
                 color: "var(--dv-text-dim)",
               }}
             >
@@ -1492,7 +1493,7 @@ function EnumEditor({ values, onChange, disabled }: EnumEditorProps) {
             background: "var(--dv-panel-2)",
             border: "1px solid var(--dv-border)",
             borderRadius: 4,
-            fontSize: 12,
+            fontSize: fs(12),
             fontFamily: "var(--dv-mono)",
           }}
         >
@@ -1508,7 +1509,7 @@ function EnumEditor({ values, onChange, disabled }: EnumEditorProps) {
               cursor: "pointer",
               color: "var(--dv-text-dim)",
               padding: 0,
-              fontSize: 14,
+              fontSize: fs(14),
               lineHeight: 1,
             }}
           >
@@ -1534,7 +1535,7 @@ function EnumEditor({ values, onChange, disabled }: EnumEditorProps) {
           background: "transparent",
           color: "var(--dv-text)",
           fontFamily: "var(--dv-mono)",
-          fontSize: 12,
+          fontSize: fs(12),
           padding: "2px 0",
         }}
       />

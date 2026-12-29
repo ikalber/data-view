@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useMemo, useState } from "react";
 import type { CellValue } from "@data-view/core";
 
@@ -146,10 +147,10 @@ export function CellViewerModal({ columnName, dataType, value, onClose }: Props)
         }}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <h2 style={{ margin: 0, fontSize: 16 }}>{columnName}</h2>
+        <h2 style={{ margin: 0, fontSize: fs(16) }}>{columnName}</h2>
         <div
           style={{
-            fontSize: 12,
+            fontSize: fs(12),
             color: "var(--dv-text-dim)",
             marginTop: 2,
             marginBottom: 12,
@@ -211,7 +212,7 @@ export function CellViewerModal({ columnName, dataType, value, onClose }: Props)
             borderRadius: 6,
             padding: 12,
             fontFamily: "var(--dv-mono)",
-            fontSize: 12,
+            fontSize: fs(12),
             lineHeight: 1.55,
             whiteSpace: "pre-wrap",
             wordBreak: "break-word",

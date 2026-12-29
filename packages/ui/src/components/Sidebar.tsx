@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import type {
@@ -999,7 +1000,7 @@ export function Sidebar({
               )}
               {filteredPickerUser.length === 0 &&
                 filteredPickerSystem.length === 0 && (
-                  <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+                  <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
                     Sin resultados.
                   </div>
                 )}
@@ -1064,12 +1065,12 @@ export function Sidebar({
           )}
           <div className="dv-tables-list">
             {!connectionId && (
-              <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+              <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
                 Elegí una conexión.
               </div>
             )}
             {connectionId && !activeSchema && !loadingSchemas && (
-              <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+              <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
                 Elegí{" "}
                 {pickerLabel.toLowerCase() === "database"
                   ? "una database"
@@ -1078,7 +1079,7 @@ export function Sidebar({
               </div>
             )}
             {connectionId && activeSchema && loadingRelations && (
-              <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+              <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
                 Cargando…
               </div>
             )}
@@ -1088,7 +1089,7 @@ export function Sidebar({
               !loadingRelations &&
               !error &&
               sorted.length === 0 && (
-                <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+                <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
                   {filter ? "Sin resultados." : "Sin tablas."}
                 </div>
               )}
@@ -1132,12 +1133,12 @@ export function Sidebar({
       ) : (
         <div className="dv-schema-tree">
           {!connectionId && (
-            <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+            <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
               Elegí una conexión.
             </div>
           )}
           {connectionId && loadingSchemas && (
-            <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+            <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
               Cargando…
             </div>
           )}
@@ -1147,7 +1148,7 @@ export function Sidebar({
             !error &&
             userSchemas.length === 0 &&
             systemSchemas.length === 0 && (
-              <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+              <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
                 Sin{" "}
                 {pickerLabel.toLowerCase() === "database"
                   ? "databases"
@@ -1168,12 +1169,12 @@ export function Sidebar({
                   onChange={(e) => setTreeSearch(e.target.value)}
                   autoComplete="off"
                   spellCheck={false}
-                  style={{ width: "100%", fontSize: 12, padding: "4px 8px" }}
+                  style={{ width: "100%", fontSize: fs(12), padding: "4px 8px" }}
                 />
                 {treeSearch.trim() && (
                   <div
                     style={{
-                      fontSize: 10,
+                      fontSize: fs(10),
                       color: "var(--dv-text-dim)",
                       marginTop: 4,
                     }}
@@ -1421,7 +1422,7 @@ function renderGlobalTree(p: GlobalTreeProps) {
   if (connections.length === 0) {
     return (
       <div className="dv-schema-tree">
-        <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+        <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
           Sin conexiones todavía.
         </div>
       </div>
@@ -1512,7 +1513,7 @@ function renderGlobalTree(p: GlobalTreeProps) {
             {err && (
               <div
                 className="dv-error"
-                style={{ margin: "4px 12px", fontSize: 11 }}
+                style={{ margin: "4px 12px", fontSize: fs(11) }}
               >
                 {err}
               </div>
@@ -1571,7 +1572,7 @@ function renderGlobalTree(p: GlobalTreeProps) {
             {err && (
               <div
                 className="dv-error"
-                style={{ margin: "4px 12px", fontSize: 11 }}
+                style={{ margin: "4px 12px", fontSize: fs(11) }}
               >
                 {err}
               </div>

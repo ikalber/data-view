@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import type {
@@ -154,7 +155,7 @@ export function ExportDatabaseModal({
         <h2>Exportar base de datos</h2>
         <div
           style={{
-            fontSize: 12,
+            fontSize: fs(12),
             color: "var(--dv-text-dim)",
             marginTop: -10,
             marginBottom: 16,
@@ -169,7 +170,7 @@ export function ExportDatabaseModal({
           <>
             <div style={{ marginBottom: 16 }}>
               <div className="dv-export-modal-header">
-                <span style={{ fontSize: 12, color: "var(--dv-text-dim)" }}>
+                <span style={{ fontSize: fs(12), color: "var(--dv-text-dim)" }}>
                   Schemas a incluir
                 </span>
                 <div style={{ display: "flex", gap: 8 }}>
@@ -196,7 +197,7 @@ export function ExportDatabaseModal({
                   <div
                     style={{
                       padding: 12,
-                      fontSize: 13,
+                      fontSize: fs(13),
                       color: "var(--dv-text-dim)",
                     }}
                   >
@@ -290,7 +291,7 @@ export function ExportDatabaseModal({
                   onChange={(e) => setBatchSizeText(e.target.value)}
                   disabled={!includeData || phase === "running"}
                 />
-                <span style={{ color: "var(--dv-text-dim)", fontSize: 12 }}>
+                <span style={{ color: "var(--dv-text-dim)", fontSize: fs(12) }}>
                   filas por INSERT
                 </span>
               </div>
@@ -300,7 +301,7 @@ export function ExportDatabaseModal({
               <div
                 style={{
                   marginTop: 16,
-                  fontSize: 13,
+                  fontSize: fs(13),
                   color: "var(--dv-text-dim)",
                   fontStyle: "italic",
                 }}
@@ -322,7 +323,7 @@ export function ExportDatabaseModal({
                 </div>
                 <div
                   style={{
-                    fontSize: 12,
+                    fontSize: fs(12),
                     color: "var(--dv-text-dim)",
                     display: "grid",
                     gridTemplateColumns: "auto 1fr",

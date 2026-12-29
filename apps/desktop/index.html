@@ -27,6 +27,16 @@
           var v = localStorage.getItem("dbview.themeVariant." + t);
           if (!v || vs[t].indexOf(v) === -1) v = dv[t];
           document.documentElement.dataset.themeVariant = v;
+          var c = JSON.parse(
+            localStorage.getItem("dbview.customTheme.applied") || "null"
+          );
+          if (c && vs[c.theme] && c.vars) {
+            var r = document.documentElement;
+            r.dataset.theme = c.theme;
+            r.dataset.themeVariant = c.variant;
+            r.dataset.customTheme = "";
+            for (var p in c.vars) r.style.setProperty(p, c.vars[p]);
+          }
         } catch (_) {
           document.documentElement.dataset.theme = "minimal";
           document.documentElement.dataset.themeVariant = "light";

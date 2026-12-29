@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import {
@@ -396,7 +397,7 @@ export function ManageConnectionsModal({
                   : `${folders.find((f) => f.id === activeFolderId)?.name ?? ""} · ${activeConnections.length}`}
               </div>
               {activeConnections.length === 0 ? (
-                <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+                <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
                   No hay conexiones acá. Movelas desde otras carpetas usando el
                   selector de cada fila.
                 </div>
@@ -464,7 +465,7 @@ export function ManageConnectionsModal({
                 Aplicar etiquetas · {connections.length} conexiones
               </div>
               {connections.length === 0 ? (
-                <div className="dv-empty" style={{ padding: 16, fontSize: 12 }}>
+                <div className="dv-empty" style={{ padding: 16, fontSize: fs(12) }}>
                   Sin conexiones todavía.
                 </div>
               ) : (
@@ -740,7 +741,7 @@ function ConnectionRow({
         </div>
         <div className="dv-manage-conn-tags">
           {connection.tagIds.length === 0 ? (
-            <span className="dv-text-mute" style={{ fontSize: 11 }}>
+            <span className="dv-text-mute" style={{ fontSize: fs(11) }}>
               sin etiquetas
             </span>
           ) : (
@@ -783,7 +784,7 @@ function ConnectionRow({
           {tagPickerOpen && (
             <div className="dv-popover dv-manage-tag-picker">
               {tags.length === 0 ? (
-                <div className="dv-empty" style={{ padding: 12, fontSize: 12 }}>
+                <div className="dv-empty" style={{ padding: 12, fontSize: fs(12) }}>
                   Aún no hay etiquetas.
                 </div>
               ) : (

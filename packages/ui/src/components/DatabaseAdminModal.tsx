@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useMemo, useState } from "react";
 import type { ConnectionConfig } from "@data-view/core";
 import { useTransport } from "../transport-context";
@@ -167,11 +168,11 @@ export function DatabaseAdminModal({ connection, action, target, onClose, onDone
       onConfirm={execute}
     >
       <div style={{ display: "grid", gap: 12, marginBottom: 14 }}>
-        {loading && <div style={{ fontSize: 13, color: "var(--dv-text-dim)" }}>Cargando…</div>}
+        {loading && <div style={{ fontSize: fs(13), color: "var(--dv-text-dim)" }}>Cargando…</div>}
         {(loadError || planError) && <div className="dv-error">{loadError ?? planError}</div>}
 
         {action === "rename" && (
-          <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+          <label style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
             <span>Nombre nuevo</span>
             <input
               className="dv-input"
@@ -235,7 +236,7 @@ export function DatabaseAdminModal({ connection, action, target, onClose, onDone
         )}
 
         {plan && plan.statements.length > 0 && (
-          <details style={{ fontSize: 12 }}>
+          <details style={{ fontSize: fs(12) }}>
             <summary style={{ cursor: "pointer", color: "var(--dv-text-dim)" }}>
               Ver SQL{plan.database ? ` (se ejecuta en ${plan.database})` : ""}
             </summary>
@@ -341,7 +342,7 @@ export function DatabaseAdminModal({ connection, action, target, onClose, onDone
           .filter((o) => o.field === f.key && (!f.dependsOn || o.parent === values[f.dependsOn]))
           .map((o) => ({ value: o.value, label: o.value }));
       return (
-        <label key={f.key} style={{ display: "grid", gap: 4, fontSize: 12 }}>
+        <label key={f.key} style={{ display: "grid", gap: 4, fontSize: fs(12) }}>
           <span>{f.label}</span>
           {f.input === "select" ? (
             <select className="dv-select" value={value} onChange={(e) => set(e.target.value)}>
@@ -384,7 +385,7 @@ function Check({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12 }}>
+    <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: fs(12) }}>
       <input
         type="checkbox"
         checked={checked}

@@ -1,5 +1,6 @@
 "use client";
 
+import { fs } from "../font-scale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import type { ConnectionConfig, Folder, Tag } from "@data-view/core";
@@ -246,7 +247,7 @@ function FolderGroup({
                 <span
                   style={{
                     marginLeft: "auto",
-                    fontSize: 12,
+                    fontSize: fs(12),
                     color: "var(--dv-text-dim)",
                     display: "inline-flex",
                     alignItems: "center",
