@@ -2,7 +2,8 @@ use super::common::{
     binary_value, mark_unique_columns, parse_float_text, parse_int_text, where_fragment,
     ResultCollector, RowSink,
 };
-use super::pg_tls::MakeRustlsConnect;
+use super::pg_tls::{custom_cas, MakeRustlsConnect};
+use super::tunnel::{endpoint, Endpoint};
 use crate::error::{AppError, AppResult};
 use crate::model::{
     ColumnInfo, ConnectionOverview, DatabaseSummary, ForeignKeyInfo, IndexInfo, PageOptions,
@@ -17,22 +18,36 @@ use tokio_postgres::types::{Kind, Type};
 use tokio_postgres::{Client, NoTls, SimpleQueryMessage, SimpleQueryRow};
 
 async fn connect(c: &ResolvedConnection) -> AppResult<Client> {
+    let to = endpoint(c).await?;
+    match tokio::time::timeout(Duration::from_secs(15), connect_to(c, &to)).await {
+        Ok(result) => result.map_err(|e| to.explain(e)),
+        Err(_) => Err(AppError::msg(format!(
+            "Tiempo de espera agotado conectando a {}:{}",
+            c.host, c.port
+        ))),
+    }
+}
+
+async fn connect_to(c: &ResolvedConnection, to: &Endpoint) -> AppResult<Client> {
     // Build the config field by field: a hand-formatted "key=value" string
     // breaks as soon as a password/user/database contains spaces or quotes.
     let mut cfg = tokio_postgres::Config::new();
     cfg.host(&c.host)
-        .port(c.port)
+        .port(to.port)
         .user(&c.username)
         .password(c.password.as_bytes())
-        .application_name("data-view")
-        .connect_timeout(Duration::from_secs(15));
+        .application_name("data-view");
+    if to.is_tunneled() {
+        // `host` stays as the name the certificate is checked against.
+        cfg.hostaddr(std::net::Ipv4Addr::LOCALHOST.into());
+    }
     if !c.database.is_empty() {
         cfg.dbname(&c.database);
     }
     if c.ssl {
         // sslmode=require: encrypt, fail if the server doesn't offer TLS.
         cfg.ssl_mode(SslMode::Require);
-        let tls = MakeRustlsConnect::new(c.verifies_certificate())
+        let tls = MakeRustlsConnect::new(c.verifies_certificate(), custom_cas(c)?)
             .map_err(|e| AppError::msg(format!("No se pudo inicializar TLS: {e}")))?;
         let (client, conn) = cfg.connect(tls).await?;
         tokio::spawn(async move {
@@ -55,25 +70,15 @@ fn ident(name: &str) -> String {
 
 pub async fn test(c: &ResolvedConnection) -> AppResult<TestConnectionResult> {
     let start = Instant::now();
-    match connect(c).await {
-        Ok(client) => match client.simple_query("SELECT 1").await {
-            Ok(_) => Ok(TestConnectionResult {
-                ok: true,
-                message: "Conexión exitosa".into(),
-                latency_ms: Some(start.elapsed().as_millis() as u64),
-            }),
-            Err(e) => Ok(TestConnectionResult {
-                ok: false,
-                message: AppError::from(e).to_string(),
-                latency_ms: None,
-            }),
-        },
-        Err(e) => Ok(TestConnectionResult {
-            ok: false,
-            message: e.to_string(),
-            latency_ms: None,
-        }),
-    }
+    let attempt = async {
+        let client = connect(c).await?;
+        client.simple_query("SELECT 1").await?;
+        AppResult::Ok(())
+    };
+    Ok(match attempt.await {
+        Ok(()) => TestConnectionResult::success(start),
+        Err(e) => TestConnectionResult::failure(e),
+    })
 }
 
 pub async fn list_schemas(c: &ResolvedConnection) -> AppResult<Vec<SchemaInfo>> {

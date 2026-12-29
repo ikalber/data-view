@@ -76,6 +76,7 @@ function initSchema(d: Database.Database) {
   `);
 
   ensureColumn(d, "connections", "folder_id", "TEXT");
+  ensureColumn(d, "connections", "ssh_secrets_cipher", "TEXT");
 }
 
 function ensureColumn(

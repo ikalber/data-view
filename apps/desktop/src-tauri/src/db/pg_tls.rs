@@ -6,9 +6,11 @@
 //! self-hosted servers commonly use certificates the OS doesn't trust. The
 //! connection's `verifyCertificate` option turns full verification on.
 
+use crate::error::{AppError, AppResult};
+use crate::model::ResolvedConnection;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::pki_types::{pem::PemObject, CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
 use std::future::Future;
 use std::io;
@@ -17,6 +19,23 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_postgres::tls::{ChannelBinding, MakeTlsConnect, TlsConnect, TlsStream};
+
+/// Certificates of the connection's own CA, if it has one.
+pub fn custom_cas(c: &ResolvedConnection) -> AppResult<Vec<CertificateDer<'static>>> {
+    let Some(pem) = c.ca_certificate() else {
+        return Ok(Vec::new());
+    };
+    CertificateDer::pem_slice_iter(pem.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .ok()
+        .filter(|certs| !certs.is_empty())
+        .ok_or_else(|| {
+            AppError::msg(
+                "El certificado de la CA no es válido: tiene que estar en formato PEM \
+                 (-----BEGIN CERTIFICATE-----).",
+            )
+        })
+}
 
 #[derive(Debug)]
 struct AcceptAnyCert(Arc<CryptoProvider>);
@@ -72,13 +91,16 @@ pub struct MakeRustlsConnect {
 }
 
 impl MakeRustlsConnect {
-    pub fn new(verify: bool) -> Result<Self, rustls::Error> {
+    pub fn new(verify: bool, cas: Vec<CertificateDer<'static>>) -> Result<Self, rustls::Error> {
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let builder = ClientConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()?;
         let config = if verify {
             let mut roots = rustls::RootCertStore::empty();
             roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            for ca in cas {
+                roots.add(ca)?;
+            }
             builder.with_root_certificates(roots).with_no_client_auth()
         } else {
             builder

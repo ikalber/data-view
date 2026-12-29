@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { trimConnectionInput, type ConnectionInput } from "@data-view/core";
 import { requireUserId } from "@/server/session";
 import { fail } from "@/server/respond";
-import { getConnectionWithSecret, validateInput } from "@/server/connections-repo";
+import { validateInput, withSavedSecrets } from "@/server/connections-repo";
 import { getAdapter } from "@/server/db";
 
 export async function POST(req: Request) {
@@ -16,23 +16,17 @@ export async function POST(req: Request) {
     }
     const input = trimConnectionInput(body);
 
-    // Editing a saved connection: the form never carries the stored password,
-    // so reuse it when left blank — but test the form's host/port/db/user/ssl,
+    // Editing a saved connection: the form never carries the stored secrets,
+    // so reuse them when left blank — but test the form's host/port/db/user/ssl,
     // not the saved ones, so "Probar" reflects what the user is about to save.
-    let storedPassword = "";
-    if (input.id && !input.password) {
-      const saved = getConnectionWithSecret(userId, input.id);
-      if (!saved) {
-        return NextResponse.json({ error: "Not found" }, { status: 404 });
-      }
-      storedPassword = saved.password;
-    }
+    const secrets = withSavedSecrets(userId, input);
+    if (!secrets) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const resolved = {
       ...input,
       id: input.id ?? "draft",
       ssl: !!input.ssl,
       options: input.options ?? {},
-      password: input.password ? input.password : storedPassword,
+      ...secrets,
       folderId: input.folderId ?? null,
       tagIds: input.tagIds ?? [],
       createdAt: "",

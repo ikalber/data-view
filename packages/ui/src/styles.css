@@ -3839,6 +3839,73 @@ input[type="checkbox"]:disabled:checked {
   padding-top: 6px;
 }
 
+.dv-form-group {
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 10px 12px 0;
+  border: 1px solid var(--dv-border);
+  border-radius: var(--dv-radius-card);
+}
+
+.dv-form-group legend {
+  padding: 0 6px;
+  font-size: calc(11px * var(--dv-font-scale));
+}
+
+.dv-pem {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dv-pem textarea {
+  width: 100%;
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+  font-family: var(--dv-mono);
+  font-size: calc(11px * var(--dv-font-scale));
+}
+
+.dv-pem .dv-button {
+  position: relative;
+  color: var(--dv-text);
+}
+
+/* Invisible but focusable, so the button also works with the keyboard. */
+.dv-pem input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.dv-pem .dv-button:focus-within {
+  outline: 2px solid var(--dv-accent);
+  outline-offset: 1px;
+}
+
+.dv-fingerprint {
+  font-family: var(--dv-mono);
+  font-size: calc(11px * var(--dv-font-scale));
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.dv-host-key {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--dv-radius-card);
+  background: var(--dv-tone-warn-bg);
+  color: var(--dv-tone-warn-fg);
+  font-size: calc(12px * var(--dv-font-scale));
+}
+
 /* ── Connection chips inside picker rows ──────────────────────────────── */
 .dv-conn-tags {
   display: inline-flex;

@@ -2,6 +2,8 @@ use super::common::{
     binary_value, float_value, int_value, parse_float_text, parse_int_text, uint_value,
     where_fragment, ResultCollector, RowSink,
 };
+use super::pg_tls::custom_cas;
+use super::tunnel::{endpoint, Endpoint};
 use crate::error::{AppError, AppResult};
 use crate::model::{
     ColumnInfo, ConnectionOverview, DatabaseSummary, ForeignKeyInfo, IndexInfo, PageOptions,
@@ -19,9 +21,20 @@ use std::time::{Duration, Instant};
 const BINARY_CHARSET: u16 = 63;
 
 async fn connect(c: &ResolvedConnection) -> AppResult<Conn> {
+    let to = endpoint(c).await?;
+    match tokio::time::timeout(Duration::from_secs(15), connect_to(c, &to)).await {
+        Ok(result) => result.map_err(|e| to.explain(e)),
+        Err(_) => Err(AppError::msg(format!(
+            "Tiempo de espera agotado conectando a {}:{}",
+            c.host, c.port
+        ))),
+    }
+}
+
+async fn connect_to(c: &ResolvedConnection, to: &Endpoint) -> AppResult<Conn> {
     let mut builder = OptsBuilder::default()
-        .ip_or_hostname(c.host.clone())
-        .tcp_port(c.port)
+        .ip_or_hostname(to.host.clone())
+        .tcp_port(to.port)
         .user(Some(c.username.clone()))
         .pass(Some(c.password.clone()))
         .db_name(if c.database.is_empty() {
@@ -36,18 +49,20 @@ async fn connect(c: &ResolvedConnection) -> AppResult<Conn> {
     if c.ssl {
         // MySQL ships self-signed certs by default, so the chain is only
         // verified on request (same trade-off as Postgres).
-        builder = builder.ssl_opts(
-            SslOpts::default().with_danger_accept_invalid_certs(!c.verifies_certificate()),
-        );
+        let mut ssl =
+            SslOpts::default().with_danger_accept_invalid_certs(!c.verifies_certificate());
+        if to.is_tunneled() {
+            ssl = ssl.with_danger_tls_hostname_override(Some(c.host.clone()));
+        }
+        let cas = custom_cas(c)?;
+        if !cas.is_empty() {
+            let certs = cas.iter().map(|ca| ca.to_vec().into());
+            ssl = ssl.with_root_certs(certs.collect());
+        }
+        builder = builder.ssl_opts(ssl);
     }
     let opts: Opts = builder.into();
-    match tokio::time::timeout(Duration::from_secs(15), Conn::new(opts)).await {
-        Ok(conn) => Ok(conn?),
-        Err(_) => Err(AppError::msg(format!(
-            "Tiempo de espera agotado conectando a {}:{}",
-            c.host, c.port
-        ))),
-    }
+    Ok(Conn::new(opts).await?)
 }
 
 fn ident(name: &str) -> String {
@@ -68,30 +83,17 @@ fn cell<T: FromValue>(row: &Row, idx: usize) -> Option<T> {
 
 pub async fn test(c: &ResolvedConnection) -> AppResult<TestConnectionResult> {
     let start = Instant::now();
-    match connect(c).await {
-        Ok(mut conn) => {
-            let res: Result<Option<i64>, _> = conn.query_first("SELECT 1").await;
-            let latency = start.elapsed().as_millis() as u64;
-            let _ = conn.disconnect().await;
-            match res {
-                Ok(_) => Ok(TestConnectionResult {
-                    ok: true,
-                    message: "Conexión exitosa".into(),
-                    latency_ms: Some(latency),
-                }),
-                Err(e) => Ok(TestConnectionResult {
-                    ok: false,
-                    message: AppError::from(e).to_string(),
-                    latency_ms: None,
-                }),
-            }
-        }
-        Err(e) => Ok(TestConnectionResult {
-            ok: false,
-            message: e.to_string(),
-            latency_ms: None,
-        }),
-    }
+    let attempt = async {
+        let mut conn = connect(c).await?;
+        let res: Result<Option<i64>, _> = conn.query_first("SELECT 1").await;
+        let _ = conn.disconnect().await;
+        res?;
+        AppResult::Ok(())
+    };
+    Ok(match attempt.await {
+        Ok(()) => TestConnectionResult::success(start),
+        Err(e) => TestConnectionResult::failure(e),
+    })
 }
 
 pub async fn list_schemas(c: &ResolvedConnection) -> AppResult<Vec<SchemaInfo>> {

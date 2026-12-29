@@ -1,4 +1,6 @@
 import { Client, types as pgTypes, type ClientConfig, type CustomTypesConfig } from "pg";
+import { isIP } from "node:net";
+import { checkServerIdentity } from "node:tls";
 import type {
   ColumnInfo,
   CreateIndexOptions,
@@ -22,7 +24,8 @@ import type {
   ResolvedConnection,
   TableBatch,
 } from "./types";
-import { errorText, verifiesCertificate } from "./types";
+import { connectVia, testFailure, type Endpoint } from "./ssh-tunnel";
+import { trustedCas, verifiesCertificate } from "./types";
 
 const QUERY_LIMIT = 5000;
 
@@ -54,14 +57,23 @@ const pgTypeOverrides: CustomTypesConfig = {
   }) as CustomTypesConfig["getTypeParser"],
 };
 
-function clientConfig(c: ResolvedConnection, noTimeout = false): ClientConfig {
+function clientConfig(c: ResolvedConnection, to: Endpoint, noTimeout: boolean): ClientConfig {
   return {
-    host: c.host,
-    port: c.port,
+    host: to.host,
+    port: to.port,
     database: c.database,
     user: c.username,
     password: c.password,
-    ssl: c.ssl ? { rejectUnauthorized: verifiesCertificate(c) } : undefined,
+    ssl: c.ssl
+      ? {
+          rejectUnauthorized: verifiesCertificate(c),
+          ca: trustedCas(c),
+          // Always the real host: pg would check "localhost" when connecting
+          // to an IP, which is also what a tunnel looks like.
+          checkServerIdentity: (_host, cert) => checkServerIdentity(c.host, cert),
+          ...(isIP(c.host) ? {} : { servername: c.host }),
+        }
+      : undefined,
     // pg waits forever by default when the host doesn't answer.
     connectionTimeoutMillis: 10_000,
     statement_timeout: noTimeout ? undefined : 60_000,
@@ -90,13 +102,20 @@ function enrichPgError(e: unknown, sqlText?: string): unknown {
   return pe;
 }
 
+function connectClient(c: ResolvedConnection, noTimeout = false): Promise<Client> {
+  return connectVia(c, async (to) => {
+    const client = new Client(clientConfig(c, to, noTimeout));
+    await client.connect();
+    return client;
+  });
+}
+
 async function withClient<T>(
   c: ResolvedConnection,
   fn: (client: Client) => Promise<T>,
   noTimeout = false,
 ): Promise<T> {
-  const client = new Client(clientConfig(c, noTimeout));
-  await client.connect();
+  const client = await connectClient(c, noTimeout);
   try {
     return await fn(client);
   } finally {
@@ -203,7 +222,7 @@ export const postgresDriver: DriverAdapter = {
       await withClient(c, async (client) => client.query("SELECT 1"));
       return { ok: true, message: "Conexión exitosa", latencyMs: Date.now() - start };
     } catch (e) {
-      return { ok: false, message: errorText(e) };
+      return testFailure(e);
     }
   },
 
@@ -516,8 +535,7 @@ export const postgresDriver: DriverAdapter = {
     const batchSize = Math.max(1, opts.batchSize ?? 1000);
     const where = opts.where?.trim() ? `WHERE ${opts.where.trim()}` : "";
     const cursorName = `dv_export_${Date.now().toString(36)}`;
-    const client = new Client(clientConfig(c));
-    await client.connect();
+    const client = await connectClient(c);
     try {
       await client.query("BEGIN READ ONLY");
       await client.query(

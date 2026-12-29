@@ -15,6 +15,8 @@ pub enum AppError {
     MySql(#[from] mysql_async::Error),
     #[error("mssql: {0}")]
     MsSql(#[from] tiberius::error::Error),
+    #[error("{}", ssh_host_key_message(.fingerprint, *.changed))]
+    SshHostKey { fingerprint: String, changed: bool },
     #[error("not found")]
     NotFound,
 }
@@ -22,6 +24,21 @@ pub enum AppError {
 impl AppError {
     pub fn msg<S: Into<String>>(s: S) -> Self {
         AppError::Generic(s.into())
+    }
+}
+
+fn ssh_host_key_message(fingerprint: &str, changed: bool) -> String {
+    if changed {
+        format!(
+            "La huella del servidor SSH cambió: ahora es {fingerprint}. Puede que lo hayan \
+             reinstalado, o que otro equipo se esté haciendo pasar por él. Si es un cambio \
+             esperado, editá la conexión, tocá \"Probar\" y aceptá la nueva."
+        )
+    } else {
+        format!(
+            "Falta confirmar la huella del servidor SSH: {fingerprint}. Editá la conexión, \
+             tocá \"Probar\" y aceptala."
+        )
     }
 }
 

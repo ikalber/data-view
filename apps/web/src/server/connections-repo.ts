@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import type {
   ConnectionConfig,
   ConnectionInput,
+  SshSecrets,
   TagColor,
 } from "@data-view/core";
-import { trimConnectionInput } from "@data-view/core";
+import { trimConnectionInput, usesSshTunnel, validateSshOptions } from "@data-view/core";
 import { getDb } from "./storage";
 import { decryptSecret, encryptSecret } from "./crypto";
 import { ensureSeedTags } from "./tags-repo";
@@ -19,6 +20,7 @@ interface ConnectionRow {
   database: string;
   username: string;
   password_cipher: string | null;
+  ssh_secrets_cipher: string | null;
   ssl: number;
   options_json: string;
   folder_id: string | null;
@@ -99,7 +101,7 @@ export function getConnection(userId: string, id: string): ConnectionConfig | nu
 export function getConnectionWithSecret(
   userId: string,
   id: string,
-): (ConnectionConfig & { password: string }) | null {
+): (ConnectionConfig & { password: string; sshSecrets?: SshSecrets }) | null {
   const row = getDb()
     .prepare<[string, string], ConnectionRow>(
       "SELECT * FROM connections WHERE id = ? AND user_id = ?",
@@ -110,7 +112,48 @@ export function getConnectionWithSecret(
   return {
     ...rowToPublic(row, tagIds),
     password: row.password_cipher ? decryptSecret(row.password_cipher) : "",
+    sshSecrets: row.ssh_secrets_cipher ? decryptSshSecrets(row.ssh_secrets_cipher) : undefined,
   };
+}
+
+function decryptSshSecrets(cipher: string): SshSecrets {
+  return JSON.parse(decryptSecret(cipher)) as SshSecrets;
+}
+
+/** Fill the secrets the form left blank with the saved ones. A new private key
+ * never inherits the passphrase of the previous one. */
+export function mergeSshSecrets(typed: SshSecrets | undefined, saved: SshSecrets): SshSecrets {
+  return {
+    password: typed?.password || saved.password,
+    privateKey: typed?.privateKey || saved.privateKey,
+    passphrase: typed?.passphrase || (typed?.privateKey ? undefined : saved.passphrase),
+  };
+}
+
+/** Complete what the connection form sends with the secrets saved for that
+ * connection, reading only the ones that are missing. Null: not found. */
+export function withSavedSecrets(
+  userId: string,
+  input: ConnectionInput,
+): { password: string; sshSecrets?: SshSecrets } | null {
+  const ssh = usesSshTunnel(input.options);
+  let password = input.password ?? "";
+  let sshSecrets = ssh ? (input.sshSecrets ?? {}) : undefined;
+  const typed = input.sshSecrets;
+  const sshMissing = ssh && !typed?.privateKey && !typed?.password;
+  if (input.id && (!password || sshMissing)) {
+    const row = getDb()
+      .prepare<[string, string], ConnectionRow>(
+        "SELECT * FROM connections WHERE id = ? AND user_id = ?",
+      )
+      .get(input.id, userId);
+    if (!row) return null;
+    if (!password && row.password_cipher) password = decryptSecret(row.password_cipher);
+    if (sshMissing && row.ssh_secrets_cipher) {
+      sshSecrets = mergeSshSecrets(typed, decryptSshSecrets(row.ssh_secrets_cipher));
+    }
+  }
+  return { password, sshSecrets };
 }
 
 const DRIVERS = new Set(["postgres", "mysql", "mssql"]);
@@ -130,6 +173,8 @@ export function validateInput(input: ConnectionInput): void {
   if (typeof input.database !== "string" || typeof input.username !== "string") {
     throw new Error("Datos de conexión inválidos");
   }
+  const sshError = validateSshOptions(input.options);
+  if (sshError) throw new Error(sshError);
 }
 
 export function saveConnection(userId: string, input: ConnectionInput): ConnectionConfig {
@@ -214,6 +259,7 @@ export function saveConnection(userId: string, input: ConnectionInput): Connecti
         now,
       );
     }
+    saveSshSecrets(userId, id, input);
     replaceTags(id, tagIds);
   });
   txn();
@@ -221,6 +267,35 @@ export function saveConnection(userId: string, input: ConnectionInput): Connecti
   const fresh = getConnection(userId, id);
   if (!fresh) throw new Error("Failed to load saved connection");
   return fresh;
+}
+
+/** Turning the tunnel off forgets its secrets; blank fields keep them. */
+function saveSshSecrets(userId: string, id: string, input: ConnectionInput) {
+  const db = getDb();
+  const write = (cipher: string | null) =>
+    db
+      .prepare("UPDATE connections SET ssh_secrets_cipher = ? WHERE id = ? AND user_id = ?")
+      .run(cipher, id, userId);
+  if (!usesSshTunnel(input.options)) {
+    write(null);
+    return;
+  }
+  const typed = input.sshSecrets;
+  if (!typed?.password && !typed?.privateKey && !typed?.passphrase) return;
+  const row = db
+    .prepare<[string, string], { ssh_secrets_cipher: string | null }>(
+      "SELECT ssh_secrets_cipher FROM connections WHERE id = ? AND user_id = ?",
+    )
+    .get(id, userId);
+  let saved: SshSecrets = {};
+  if (row?.ssh_secrets_cipher) {
+    try {
+      saved = decryptSshSecrets(row.ssh_secrets_cipher);
+    } catch {
+      // Master key changed: retyping the secrets is the way out of it.
+    }
+  }
+  write(encryptSecret(JSON.stringify(mergeSshSecrets(typed, saved))));
 }
 
 export function deleteConnection(userId: string, id: string): void {

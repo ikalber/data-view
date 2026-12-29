@@ -22,6 +22,7 @@ const nextConfig = {
     "mssql",
     "tedious",
     "bcryptjs",
+    "ssh2",
   ],
 };
 

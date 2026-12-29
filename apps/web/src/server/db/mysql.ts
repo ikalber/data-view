@@ -1,3 +1,4 @@
+import { connect as connectSocket, isIP, type Socket } from "node:net";
 import mysql from "mysql2/promise";
 import type {
   ColumnInfo,
@@ -22,7 +23,8 @@ import type {
   ResolvedConnection,
   TableBatch,
 } from "./types";
-import { errorText, verifiesCertificate } from "./types";
+import { connectVia, testFailure, type Endpoint } from "./ssh-tunnel";
+import { trustedCas, verifiesCertificate } from "./types";
 
 const QUERY_LIMIT = 5000;
 
@@ -39,13 +41,25 @@ const castBit: mysql.TypeCast = (field, next) => {
   return next();
 };
 
+/** mysql2 passes no name to the TLS check when the host is an IP, and Node then
+ * uses the socket's `_host`, or else "localhost": a certificate for the IP was
+ * rejected, and one for "localhost" accepted for any address. */
+function openSocket(c: ResolvedConnection, to: Endpoint): Socket {
+  const socket = connectSocket(to.port, to.host);
+  socket.setNoDelay(true);
+  return Object.assign(socket, { _host: c.host });
+}
+
 function connectionOptions(
   c: ResolvedConnection,
-  multipleStatements = false,
+  to: Endpoint,
+  multipleStatements: boolean,
 ): mysql.ConnectionOptions {
   return {
+    // Always the real host: mysql2 checks the certificate against it.
     host: c.host,
     port: c.port,
+    ...(to.tunneled || isIP(c.host) ? { stream: () => openSocket(c, to) } : {}),
     user: c.username,
     password: c.password,
     database: c.database || undefined,
@@ -58,6 +72,7 @@ function connectionOptions(
             verifiesCertificate(c) || c.options?.rejectUnauthorized === "true",
           // Without it mysql2 checks the chain but not the host name.
           verifyIdentity: verifiesCertificate(c),
+          ca: trustedCas(c),
         }
       : undefined,
     connectTimeout: 10_000,
@@ -71,12 +86,18 @@ function connectionOptions(
   };
 }
 
+function connect(c: ResolvedConnection, multipleStatements = false): Promise<mysql.Connection> {
+  return connectVia(c, (to) =>
+    mysql.createConnection(connectionOptions(c, to, multipleStatements)),
+  );
+}
+
 async function withConn<T>(
   c: ResolvedConnection,
   fn: (conn: mysql.Connection) => Promise<T>,
   multipleStatements = false,
 ): Promise<T> {
-  const conn = await mysql.createConnection(connectionOptions(c, multipleStatements));
+  const conn = await connect(c, multipleStatements);
   try {
     return await fn(conn);
   } finally {
@@ -186,7 +207,7 @@ export const mysqlDriver: DriverAdapter = {
       await withConn(c, async (conn) => conn.query("SELECT 1"));
       return { ok: true, message: "Conexión exitosa", latencyMs: Date.now() - start };
     } catch (e) {
-      return { ok: false, message: errorText(e) };
+      return testFailure(e);
     }
   },
 
@@ -498,7 +519,7 @@ export const mysqlDriver: DriverAdapter = {
     const batchSize = Math.max(1, opts.batchSize ?? 1000);
     const where = opts.where?.trim() ? `WHERE ${opts.where.trim()}` : "";
     const sql = `SELECT * FROM ${ident(opts.schema)}.${ident(opts.name)} ${where}`;
-    const conn = await mysql.createConnection(connectionOptions(c));
+    const conn = await connect(c);
     try {
       // The promise wrapper hides the streaming API; reach through to the
       // underlying connection where .query() returns a Query object with

@@ -5,3 +5,6 @@ allowBuilds:
   better-sqlite3: true
   esbuild: true
   sharp: true
+  # Optional native speedups; ssh2 falls back to JavaScript.
+  ssh2: false
+  cpu-features: false

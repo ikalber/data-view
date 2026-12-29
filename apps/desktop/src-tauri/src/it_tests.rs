@@ -50,6 +50,7 @@ fn conn_from_env(var: &str, driver: DriverKind) -> Option<ResolvedConnection> {
         password: percent_decode(pass),
         ssl: false,
         options: HashMap::new(),
+        ssh_secrets: Default::default(),
     })
 }
 
@@ -1450,7 +1451,11 @@ BEGIN CATCH
     ALTER DATABASE [dvt_rs_adm] SET MULTI_USER;
   THROW;
 END CATCH";
-    if q(&c, "SELECT 1 WHERE DB_ID('dvt_rs_adm') IS NOT NULL").await.row_count > 0 {
+    if q(&c, "SELECT 1 WHERE DB_ID('dvt_rs_adm') IS NOT NULL")
+        .await
+        .row_count
+        > 0
+    {
         q(&c, drop).await;
     }
     q(&c, "CREATE DATABASE [dvt_rs_adm]").await;
@@ -1459,4 +1464,185 @@ END CATCH";
     q(&inside, "CREATE TABLE dbo.t (id int)").await;
     q(&c, drop).await;
     assert!(db::run_query(&c, drop, None).await.is_err());
+}
+
+// ── SSH tunnel and private CA ─────────────────────────────────────────────
+// Same variables as apps/web/src/server/db/ssh-tunnel.test.ts (see README).
+
+fn file_from_env(var: &str) -> Option<String> {
+    std::fs::read_to_string(std::env::var(var).ok()?).ok()
+}
+
+/// `ssh://user:password@host:port` → the connection's tunnel options.
+fn through_ssh(c: &mut ResolvedConnection, var: &str) -> bool {
+    let Some(ssh) = conn_from_env(var, DriverKind::Postgres) else {
+        eprintln!("skipping: {var} not set");
+        return false;
+    };
+    c.options.insert("sshHost".into(), ssh.host);
+    c.options.insert("sshPort".into(), ssh.port.to_string());
+    c.options.insert("sshUser".into(), ssh.username);
+    c.ssh_secrets.password = Some(ssh.password);
+    true
+}
+
+async fn accept_host_key(c: &mut ResolvedConnection) {
+    let first = db::test(c).await.unwrap();
+    assert!(!first.ok);
+    let fingerprint = first.ssh_host_key.expect("fingerprint");
+    assert!(fingerprint.starts_with("SHA256:"), "{fingerprint}");
+    c.options.insert("sshHostKey".into(), fingerprint);
+}
+
+async fn check_certificate(base: &ResolvedConnection, ca_var: &str) {
+    let Some(ca) = file_from_env(ca_var) else {
+        eprintln!("skipping: {ca_var} not set");
+        return;
+    };
+    let mut c = base.clone();
+    c.ssl = true;
+    c.options.insert("verifyCertificate".into(), "true".into());
+    assert!(!db::test(&c).await.unwrap().ok, "unknown CA accepted");
+    c.options
+        .insert("caCertificate".into(), "no es un pem".into());
+    let r = db::test(&c).await.unwrap();
+    assert!(r.message.contains("PEM"), "{}", r.message);
+    c.options.insert("caCertificate".into(), ca);
+    let r = db::test(&c).await.unwrap();
+    assert!(r.ok, "{}", r.message);
+}
+
+async fn private_ca(var: &str, driver: DriverKind) {
+    let c = require_conn!(var, driver);
+    for ca in ["DV_TEST_CA", "DV_TEST_CA_BUNDLE"] {
+        check_certificate(&c, ca).await;
+    }
+    let mut other = c.clone();
+    other.ssl = true;
+    // Same server under an address the certificate doesn't have.
+    other.host = "127.0.0.2".into();
+    let options = &mut other.options;
+    options.insert("verifyCertificate".into(), "true".into());
+    options.insert(
+        "caCertificate".into(),
+        file_from_env("DV_TEST_CA").expect("DV_TEST_CA"),
+    );
+    assert!(!db::test(&other).await.unwrap().ok, "wrong host accepted");
+}
+
+async fn ssh_tunnel(var: &str, driver: DriverKind) {
+    let mut c = require_conn!(var, driver);
+    if !through_ssh(&mut c, "DV_TEST_SSH_URL") {
+        return;
+    }
+    accept_host_key(&mut c).await;
+    let r = db::test(&c).await.unwrap();
+    assert!(r.ok, "{}", r.message);
+    let (a, b) = tokio::join!(q(&c, "SELECT 1 AS n"), q(&c, "SELECT 2 AS n"));
+    assert_eq!((&a.rows[0][0], &b.rows[0][0]), (&json!(1), &json!(2)));
+    check_certificate(&c, "DV_TEST_CA").await;
+
+    // The server's own reason, not just "connection closed".
+    let mut closed = c.clone();
+    closed.port = 1;
+    let r = db::test(&closed).await.unwrap();
+    assert!(
+        r.message.contains("El servidor SSH no pudo llegar a"),
+        "{}",
+        r.message
+    );
+}
+
+#[tokio::test]
+async fn pg_private_ca() {
+    private_ca("DV_TEST_CA_PG_URL", DriverKind::Postgres).await;
+}
+
+#[tokio::test]
+async fn mysql_private_ca() {
+    private_ca("DV_TEST_CA_MYSQL_URL", DriverKind::Mysql).await;
+}
+
+#[tokio::test]
+async fn mssql_private_ca() {
+    private_ca("DV_TEST_CA_MSSQL_URL", DriverKind::Mssql).await;
+}
+
+#[tokio::test]
+async fn pg_ssh_tunnel() {
+    ssh_tunnel("DV_TEST_SSH_PG_URL", DriverKind::Postgres).await;
+}
+
+#[tokio::test]
+async fn mysql_ssh_tunnel() {
+    ssh_tunnel("DV_TEST_SSH_MYSQL_URL", DriverKind::Mysql).await;
+}
+
+#[tokio::test]
+async fn mssql_ssh_tunnel() {
+    ssh_tunnel("DV_TEST_SSH_MSSQL_URL", DriverKind::Mssql).await;
+}
+
+#[tokio::test]
+async fn ssh_authentication() {
+    let mut c = require_conn!("DV_TEST_SSH_PG_URL", DriverKind::Postgres);
+    if !through_ssh(&mut c, "DV_TEST_SSH_URL") {
+        return;
+    }
+    // A fingerprint that changed is reported, and nothing else is tried.
+    let mut changed = c.clone();
+    changed
+        .options
+        .insert("sshHostKey".into(), "SHA256:otra".into());
+    let r = db::test(&changed).await.unwrap();
+    assert!(r.message.contains("cambió"), "{}", r.message);
+    accept_host_key(&mut c).await;
+
+    let mut wrong = c.clone();
+    wrong.ssh_secrets.password = Some("mal".into());
+    let r = db::test(&wrong).await.unwrap();
+    assert!(r.message.contains("rechazó"), "{}", r.message);
+
+    if let Some(key) = file_from_env("DV_TEST_SSH_KEY") {
+        let mut c = c.clone();
+        c.options.insert("sshAuth".into(), "key".into());
+        c.ssh_secrets = SshSecrets {
+            private_key: Some(key),
+            passphrase: Some("mal".into()),
+            password: None,
+        };
+        let r = db::test(&c).await.unwrap();
+        assert!(r.message.contains("passphrase"), "{}", r.message);
+        c.ssh_secrets.passphrase = std::env::var("DV_TEST_SSH_KEY_PASSPHRASE").ok();
+        let r = db::test(&c).await.unwrap();
+        assert!(r.ok, "{}", r.message);
+    }
+
+    // Servers that only take the password through keyboard-interactive.
+    if through_ssh(&mut c, "DV_TEST_SSH_PAM_URL") {
+        c.options.remove("sshHostKey");
+        accept_host_key(&mut c).await;
+        let r = db::test(&c).await.unwrap();
+        assert!(r.ok, "{}", r.message);
+    }
+}
+
+/// A server that accepts the connection and never answers.
+#[tokio::test]
+async fn silent_server_times_out() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let c = ResolvedConnection {
+        id: "it".into(),
+        driver: DriverKind::Postgres,
+        host: "127.0.0.1".into(),
+        port: listener.local_addr().unwrap().port(),
+        database: String::new(),
+        username: "u".into(),
+        password: String::new(),
+        ssl: false,
+        options: HashMap::new(),
+        ssh_secrets: Default::default(),
+    };
+    let r = db::test(&c).await.unwrap();
+    assert!(r.message.contains("Tiempo de espera"), "{}", r.message);
 }

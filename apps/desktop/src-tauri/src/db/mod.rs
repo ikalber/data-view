@@ -3,6 +3,7 @@ pub mod mssql;
 pub mod mysql;
 mod pg_tls;
 pub mod postgres;
+mod tunnel;
 
 use crate::error::{AppError, AppResult};
 use crate::model::{

@@ -3,8 +3,8 @@
 use crate::crypto;
 use crate::error::{AppError, AppResult};
 use crate::model::{
-    ConnectionConfig, ConnectionInput, DriverKind, Folder, FolderInput, ResolvedConnection, Tag,
-    TagColor, TagInput, TagKind,
+    uses_ssh, ConnectionConfig, ConnectionInput, DriverKind, Folder, FolderInput,
+    ResolvedConnection, SshSecrets, Tag, TagColor, TagInput, TagKind,
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,9 @@ pub struct StoredConnection {
     pub username: String,
     /// AES-256-GCM ciphertext or empty if no password was provided.
     pub password_cipher: String,
+    /// Encrypted JSON of `SshSecrets`, or empty.
+    #[serde(default)]
+    pub ssh_secrets_cipher: String,
     pub ssl: bool,
     pub options: HashMap<String, String>,
     #[serde(default)]
@@ -67,8 +70,25 @@ impl StoredConnection {
             password,
             ssl: self.ssl,
             options: self.options.clone(),
+            ssh_secrets: self.ssh_secrets()?,
         })
     }
+
+    fn ssh_secrets(&self) -> AppResult<SshSecrets> {
+        if self.ssh_secrets_cipher.is_empty() {
+            return Ok(SshSecrets::default());
+        }
+        Ok(serde_json::from_str(&crypto::decrypt(
+            &self.ssh_secrets_cipher,
+        )?)?)
+    }
+}
+
+fn encrypt_ssh_secrets(secrets: &SshSecrets) -> AppResult<String> {
+    if *secrets == SshSecrets::default() {
+        return Ok(String::new());
+    }
+    crypto::encrypt(&serde_json::to_string(secrets)?)
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -185,6 +205,12 @@ impl ConnectionStore {
                 .iter_mut()
                 .find(|c| &c.id == id)
                 .ok_or(AppError::NotFound)?;
+            // Turning the tunnel off forgets its secrets; blank fields keep them.
+            row.ssh_secrets_cipher = if uses_ssh(&input.options) {
+                encrypt_ssh_secrets(&input.ssh_secrets.or_saved(row.ssh_secrets()?))?
+            } else {
+                String::new()
+            };
             row.name = input.name;
             row.driver = input.driver;
             row.host = input.host;
@@ -204,6 +230,11 @@ impl ConnectionStore {
             return Ok(public);
         }
 
+        let ssh_secrets_cipher = if uses_ssh(&input.options) {
+            encrypt_ssh_secrets(&input.ssh_secrets.or_saved(SshSecrets::default()))?
+        } else {
+            String::new()
+        };
         let stored = StoredConnection {
             id: uuid::Uuid::new_v4().to_string(),
             name: input.name,
@@ -213,6 +244,7 @@ impl ConnectionStore {
             database: input.database,
             username: input.username,
             password_cipher: password_cipher.unwrap_or_default(),
+            ssh_secrets_cipher,
             ssl: input.ssl,
             options: input.options,
             folder_id,
@@ -244,15 +276,18 @@ impl ConnectionStore {
         // an empty one. A new connection without password is legit (trust /
         // passwordless auth).
         let typed = input.password.as_deref().filter(|p| !p.is_empty());
-        let password = match (typed, input.id.as_deref()) {
-            (Some(p), _) => p.to_string(),
-            (None, Some(id)) => match self.resolve(id) {
-                Ok(saved) => saved.password,
-                Err(AppError::NotFound) => String::new(),
+        let saved = match input.id.as_deref() {
+            Some(id) => match self.resolve(id) {
+                Ok(saved) => Some(saved),
+                Err(AppError::NotFound) => None,
                 Err(e) => return Err(e),
             },
-            (None, None) => String::new(),
+            None => None,
         };
+        let (saved_password, saved_ssh) = saved
+            .map(|s| (s.password, s.ssh_secrets))
+            .unwrap_or_default();
+        let password = typed.map(String::from).unwrap_or(saved_password);
         Ok(ResolvedConnection {
             id: input.id.clone().unwrap_or_else(|| "draft".into()),
             driver: input.driver,
@@ -263,6 +298,7 @@ impl ConnectionStore {
             password,
             ssl: input.ssl,
             options: input.options.clone(),
+            ssh_secrets: input.ssh_secrets.or_saved(saved_ssh),
         })
     }
 
@@ -510,6 +546,7 @@ mod tests {
             options: HashMap::new(),
             folder_id: None,
             tag_ids: Vec::new(),
+            ssh_secrets: SshSecrets::default(),
         }
     }
 
@@ -537,6 +574,57 @@ mod tests {
 
         // Survives a reload from disk.
         assert_eq!(t.reopen().resolve(&saved.id).unwrap().password, "other");
+    }
+
+    #[test]
+    fn ssh_secrets_are_encrypted_kept_and_forgotten() {
+        let t = TempStore::new();
+        let with_ssh = |id: Option<String>, secrets: SshSecrets| {
+            let mut inp = input(id, None);
+            inp.options.insert("sshHost".into(), "bastion".into());
+            inp.ssh_secrets = secrets;
+            inp
+        };
+        let key = |k: &str, p: Option<&str>| SshSecrets {
+            private_key: Some(k.into()),
+            passphrase: p.map(String::from),
+            password: None,
+        };
+        let id = t
+            .store
+            .upsert(with_ssh(None, key("KEY-ONE", Some("phrase-one"))))
+            .unwrap()
+            .id;
+        let raw = fs::read_to_string(t.dir.join("connections.json")).unwrap();
+        assert!(!raw.contains("KEY-ONE") && !raw.contains("phrase-one"));
+
+        // Blank fields keep them, also when testing from the form.
+        let blank = with_ssh(Some(id.clone()), SshSecrets::default());
+        assert_eq!(
+            t.store.resolve_or_input(&blank).unwrap().ssh_secrets,
+            key("KEY-ONE", Some("phrase-one"))
+        );
+        t.store.upsert(blank).unwrap();
+        assert_eq!(
+            t.reopen().resolve(&id).unwrap().ssh_secrets,
+            key("KEY-ONE", Some("phrase-one"))
+        );
+
+        // A new key doesn't inherit the old passphrase.
+        t.store
+            .upsert(with_ssh(Some(id.clone()), key("KEY-TWO", Some(""))))
+            .unwrap();
+        assert_eq!(
+            t.store.resolve(&id).unwrap().ssh_secrets,
+            key("KEY-TWO", None)
+        );
+
+        // Without a tunnel there's nothing to keep.
+        t.store.upsert(input(Some(id.clone()), None)).unwrap();
+        assert_eq!(
+            t.store.resolve(&id).unwrap().ssh_secrets,
+            SshSecrets::default()
+        );
     }
 
     #[test]

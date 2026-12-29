@@ -77,6 +77,8 @@ Bases de datos soportadas en esta versión: **PostgreSQL · MySQL/MariaDB · SQL
 - **Export database** — dump multi-schema a un único `.sql`.
 
 ### Conexiones y workspace
+- **Túnel SSH** — para llegar a bases en redes privadas a través de un servidor intermedio (bastión), con contraseña o clave privada (con o sin passphrase). La huella del servidor se confirma la primera vez y, si cambia, la conexión se rechaza. En la web el túnel sale desde el servidor donde corre la app, no desde el navegador.
+- **SSL** con verificación opcional del certificado, también contra una **CA propia** (de tu empresa, Amazon RDS…). En el escritorio, SQL Server admite hasta 10 certificados por archivo.
 - Multi-conexión con **carpetas** y **tags** (con colores) para organizar.
 - Tags `system` (Test/Producción) seedeados automáticamente.
 - Modo `globalTreeView` para navegar todos los connections desde el sidebar.
@@ -224,6 +226,17 @@ export DV_TEST_MSSQL_URL='mssql://sa:Test_Passw0rd!@127.0.0.1:11433/master'
 pnpm test && (cd apps/desktop/src-tauri && cargo test --lib)
 ```
 
+El túnel SSH se prueba en la web contra un servidor que levanta el propio test. Para probarlo también contra uno real (y en el backend Rust), o la verificación con una CA propia:
+
+| Variable | Qué es |
+|---|---|
+| `DV_TEST_SSH_URL` | `ssh://usuario:clave@host:puerto`, con reenvío TCP habilitado |
+| `DV_TEST_SSH_PAM_URL` | Igual, pero que solo acepte `keyboard-interactive` (opcional, solo Rust) |
+| `DV_TEST_SSH_KEY`, `DV_TEST_SSH_KEY_PASSPHRASE` | Archivo de clave privada y su passphrase (opcional, solo Rust) |
+| `DV_TEST_SSH_{PG,MYSQL,MSSQL}_URL` | Las bases, con la dirección que ve el servidor SSH |
+| `DV_TEST_CA`, `DV_TEST_CA_BUNDLE` | PEM de la CA que firmó sus certificados, y un PEM con varias CA que la incluya |
+| `DV_TEST_CA_{PG,MYSQL,MSSQL}_URL` | Las bases sin túnel, en `127.0.0.1` y `127.0.0.2`. El certificado vale para `localhost` y `127.0.0.1` |
+
 Los tests crean sus objetos con prefijo `dvt_` y los borran al terminar.
 
 ---
@@ -232,9 +245,7 @@ Los tests crean sus objetos con prefijo `dvt_` y los borran al terminar.
 
 ### Próximo (alta prioridad)
 
-- [ ] **SSH tunnel** — conectarse a DBs en redes privadas vía bastion. Hoy hay que abrir el puerto público o hacer `ssh -L` a mano. Implementación: `russh` o `ssh2` en Rust, `ssh2` en Node; el `ConnectionConfig` gana una sub-sección opcional con host/port/user/auth/key.
 - [ ] **Master password** opcional para el desktop. El módulo `crypto.rs` (AES-256-GCM + Argon2id) ya está preparado — falta la UI de unlock al startup.
-- [ ] **SSL/TLS completo** en el driver Postgres del desktop (`rustls` con verificación de certs).
 
 ### Editor / UX
 

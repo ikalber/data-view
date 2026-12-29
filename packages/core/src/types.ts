@@ -62,6 +62,14 @@ export interface ConnectionConfig {
   updatedAt: string;
 }
 
+/** Write-only, like the password: a blank field keeps the saved value. */
+export interface SshSecrets {
+  password?: string;
+  /** Contents of the private key file (OpenSSH or PEM). */
+  privateKey?: string;
+  passphrase?: string;
+}
+
 export type ConnectionInput = Omit<
   ConnectionConfig,
   "id" | "createdAt" | "updatedAt" | "folderId" | "tagIds"
@@ -69,11 +77,15 @@ export type ConnectionInput = Omit<
   id?: string;
   folderId?: string | null;
   tagIds?: string[];
+  sshSecrets?: SshSecrets;
 };
 
 export interface TestConnectionResult {
   ok: boolean;
   message: string;
+  /** The SSH server presented this fingerprint and the user hasn't accepted
+   * it yet (first connection, or it changed). */
+  sshHostKey?: string;
   latencyMs?: number;
 }
 

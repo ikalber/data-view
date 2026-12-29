@@ -1,3 +1,4 @@
+use crate::error::AppError;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -67,6 +68,36 @@ pub struct ConnectionConfig {
     pub updated_at: String,
 }
 
+/// Secrets of the SSH tunnel. Write-only for the UI, like the password.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SshSecrets {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passphrase: Option<String>,
+}
+
+impl SshSecrets {
+    /// Fill what the form left blank with the saved secrets. A new private key
+    /// never inherits the passphrase of the previous one.
+    pub fn or_saved(&self, saved: SshSecrets) -> SshSecrets {
+        let typed = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
+        let private_key = typed(&self.private_key);
+        SshSecrets {
+            password: typed(&self.password).or(saved.password),
+            passphrase: typed(&self.passphrase).or(if private_key.is_some() {
+                None
+            } else {
+                saved.passphrase
+            }),
+            private_key: private_key.or(saved.private_key),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionInput {
@@ -87,6 +118,8 @@ pub struct ConnectionInput {
     pub folder_id: Option<String>,
     #[serde(default)]
     pub tag_ids: Vec<String>,
+    #[serde(default)]
+    pub ssh_secrets: SshSecrets,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,9 +175,28 @@ pub struct ResolvedConnection {
     pub password: String,
     pub ssl: bool,
     pub options: HashMap<String, String>,
+    pub ssh_secrets: SshSecrets,
+}
+
+/// The tunnel is on when its host is present (SSH_OPTIONS in packages/core).
+pub fn uses_ssh(options: &HashMap<String, String>) -> bool {
+    options.contains_key("sshHost")
 }
 
 impl ResolvedConnection {
+    pub fn uses_ssh(&self) -> bool {
+        uses_ssh(&self.options)
+    }
+
+    /// PEM of a private CA to trust when verifying (CA_CERTIFICATE_OPTION in
+    /// packages/core).
+    pub fn ca_certificate(&self) -> Option<&str> {
+        self.options
+            .get("caCertificate")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty() && self.verifies_certificate())
+    }
+
     /// "Verificar certificado" (VERIFY_CERTIFICATE_OPTION in packages/core).
     pub fn verifies_certificate(&self) -> bool {
         self.options.get("verifyCertificate").map(String::as_str) == Some("true")
@@ -158,6 +210,32 @@ pub struct TestConnectionResult {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latency_ms: Option<u64>,
+    /// Fingerprint of the SSH server, when the user hasn't accepted it yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssh_host_key: Option<String>,
+}
+
+impl TestConnectionResult {
+    pub fn success(since: std::time::Instant) -> Self {
+        Self {
+            ok: true,
+            message: "Conexión exitosa".into(),
+            latency_ms: Some(since.elapsed().as_millis() as u64),
+            ssh_host_key: None,
+        }
+    }
+
+    pub fn failure(e: AppError) -> Self {
+        Self {
+            ok: false,
+            message: e.to_string(),
+            latency_ms: None,
+            ssh_host_key: match e {
+                AppError::SshHostKey { fingerprint, .. } => Some(fingerprint),
+                _ => None,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]

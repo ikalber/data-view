@@ -13,18 +13,34 @@ import type {
   RelationInfo,
   RunQueryOptions,
   SchemaInfo,
+  SshSecrets,
   TableDetails,
   TestConnectionResult,
 } from "@data-view/core";
-import { VERIFY_CERTIFICATE_OPTION } from "@data-view/core";
+import { CA_CERTIFICATE_OPTION, VERIFY_CERTIFICATE_OPTION } from "@data-view/core";
+import { rootCertificates } from "node:tls";
 
 /** Server-side connection that includes the decrypted password. */
 export interface ResolvedConnection extends ConnectionConfig {
   password: string;
+  sshSecrets?: SshSecrets;
 }
 
 export function verifiesCertificate(c: ResolvedConnection): boolean {
   return c.options?.[VERIFY_CERTIFICATE_OPTION] === "true";
+}
+
+/** Certificate authorities to trust: undefined means Node's own list, which a
+ * custom one is added to. */
+export function trustedCas(c: ResolvedConnection): string[] | undefined {
+  const pem = c.options?.[CA_CERTIFICATE_OPTION]?.trim();
+  if (!pem || !verifiesCertificate(c)) return undefined;
+  if (!pem.includes("-----BEGIN CERTIFICATE-----")) {
+    throw new Error(
+      "El certificado de la CA no es válido: tiene que estar en formato PEM (-----BEGIN CERTIFICATE-----).",
+    );
+  }
+  return [...rootCertificates, pem];
 }
 
 /** Node reports a host with several addresses (localhost → ::1, 127.0.0.1)

@@ -2,6 +2,8 @@ use super::common::{
     binary_value, f32_value, float_value, int_value, mark_unique_columns, where_fragment,
     ResultCollector, RowSink,
 };
+use super::pg_tls::custom_cas;
+use super::tunnel::{endpoint, Endpoint};
 use crate::error::{AppError, AppResult};
 use crate::model::{
     ColumnInfo, ConnectionOverview, DatabaseSummary, ForeignKeyInfo, IndexInfo, PageOptions,
@@ -23,7 +25,72 @@ use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 type MsClient = Client<Compat<TcpStream>>;
 
 async fn connect(c: &ResolvedConnection) -> AppResult<MsClient> {
+    let to = endpoint(c).await?;
+    match tokio::time::timeout(Duration::from_secs(15), connect_to(c, &to)).await {
+        Ok(result) => result.map_err(|e| to.explain(e)),
+        Err(_) => Err(AppError::msg(format!(
+            "Tiempo de espera agotado conectando a {}:{}",
+            c.host, c.port
+        ))),
+    }
+}
+
+async fn connect_to(c: &ResolvedConnection, to: &Endpoint) -> AppResult<MsClient> {
+    let cas = custom_cas(c)?;
+    if !c.ssl || cas.is_empty() {
+        return login(c, to, None).await;
+    }
+    // tiberius takes a single CA certificate, from a file. Providers hand out
+    // bundles with several, so try them until one matches.
+    if cas.len() > MAX_CAS {
+        return Err(AppError::msg(format!(
+            "El archivo de la CA tiene {} certificados; para SQL Server el máximo es {MAX_CAS}. \
+             Usá el de tu región o solo el de tu autoridad.",
+            cas.len()
+        )));
+    }
+    let mut last = None;
+    for ca in &cas {
+        let file = TempCa::new(ca)?;
+        match login(c, to, Some(&file)).await {
+            Err(
+                e @ AppError::MsSql(
+                    tiberius::error::Error::Tls(_) | tiberius::error::Error::Io { .. },
+                ),
+            ) => last = Some(e),
+            other => return other,
+        }
+    }
+    Err(last.unwrap_or(AppError::NotFound))
+}
+
+const MAX_CAS: usize = 10;
+
+/// CA certificate (public data) in a file that lives as long as the handshake.
+struct TempCa(std::path::PathBuf);
+
+impl TempCa {
+    fn new(der: &[u8]) -> AppResult<Self> {
+        let path = std::env::temp_dir().join(format!("data-view-ca-{}.der", uuid::Uuid::new_v4()));
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        let ca = Self(path);
+        std::io::Write::write_all(&mut file, der)?;
+        Ok(ca)
+    }
+}
+
+impl Drop for TempCa {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+async fn login(c: &ResolvedConnection, to: &Endpoint, ca: Option<&TempCa>) -> AppResult<MsClient> {
     let mut config = Config::new();
+    // Always the real host: the certificate is checked against it.
     config.host(&c.host);
     config.port(c.port);
     if !c.database.is_empty() {
@@ -36,26 +103,17 @@ async fn connect(c: &ResolvedConnection) -> AppResult<MsClient> {
         // SQL Server ships a self-signed certificate, so it's only verified on
         // request. `trustServerCertificate: "false"` is the older option.
         let legacy = c.options.get("trustServerCertificate").map(String::as_str) == Some("false");
-        if !c.verifies_certificate() && !legacy {
+        if let Some(ca) = ca {
+            config.trust_cert_ca(ca.0.to_string_lossy());
+        } else if !c.verifies_certificate() && !legacy {
             config.trust_cert();
         }
     } else {
         config.encryption(EncryptionLevel::NotSupported);
     }
-    let connect = async {
-        let tcp = TcpStream::connect(config.get_addr())
-            .await
-            .map_err(AppError::Io)?;
-        tcp.set_nodelay(true).map_err(AppError::Io)?;
-        AppResult::Ok(Client::connect(config, tcp.compat_write()).await?)
-    };
-    match tokio::time::timeout(Duration::from_secs(15), connect).await {
-        Ok(client) => client,
-        Err(_) => Err(AppError::msg(format!(
-            "Tiempo de espera agotado conectando a {}:{}",
-            c.host, c.port
-        ))),
-    }
+    let tcp = TcpStream::connect((to.host.as_str(), to.port)).await?;
+    tcp.set_nodelay(true)?;
+    Ok(Client::connect(config, tcp.compat_write()).await?)
 }
 
 fn ident(name: &str) -> String {
@@ -73,28 +131,19 @@ fn cell_string(row: &Row, idx: usize) -> Option<String> {
 
 pub async fn test(c: &ResolvedConnection) -> AppResult<TestConnectionResult> {
     let start = Instant::now();
-    match connect(c).await {
-        Ok(mut client) => match client.simple_query("SELECT 1").await {
-            Ok(stream) => {
-                let _ = stream.into_results().await;
-                Ok(TestConnectionResult {
-                    ok: true,
-                    message: "Conexión exitosa".into(),
-                    latency_ms: Some(start.elapsed().as_millis() as u64),
-                })
-            }
-            Err(e) => Ok(TestConnectionResult {
-                ok: false,
-                message: AppError::from(e).to_string(),
-                latency_ms: None,
-            }),
-        },
-        Err(e) => Ok(TestConnectionResult {
-            ok: false,
-            message: e.to_string(),
-            latency_ms: None,
-        }),
-    }
+    let attempt = async {
+        let mut client = connect(c).await?;
+        client
+            .simple_query("SELECT 1")
+            .await?
+            .into_results()
+            .await?;
+        AppResult::Ok(())
+    };
+    Ok(match attempt.await {
+        Ok(()) => TestConnectionResult::success(start),
+        Err(e) => TestConnectionResult::failure(e),
+    })
 }
 
 pub async fn list_schemas(c: &ResolvedConnection) -> AppResult<Vec<SchemaInfo>> {

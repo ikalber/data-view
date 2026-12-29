@@ -91,6 +91,42 @@ describe("connections-repo", () => {
     expect(again?.password).toBe("keep-me");
   });
 
+  it("keeps, replaces and forgets the SSH tunnel's secrets", () => {
+    const options = { sshHost: "bastion", sshPort: "22", sshUser: "u", sshAuth: "key" };
+    const key = { privateKey: "KEY-ONE", passphrase: "phrase-one" };
+    const saved = r.conns.saveConnection(alice, { ...base, options, sshSecrets: key });
+    expect(JSON.stringify(saved)).not.toMatch(/KEY-ONE|phrase-one/);
+    const id = saved.id;
+    const secrets = () => r.conns.getConnectionWithSecret(alice, id)?.sshSecrets;
+
+    // Blank fields keep them: moving it to a folder, testing from the form…
+    r.conns.saveConnection(alice, { ...base, id, options });
+    expect(secrets()).toEqual(key);
+    expect(r.conns.withSavedSecrets(alice, { ...base, id, options })?.sshSecrets).toEqual(key);
+    expect(r.conns.withSavedSecrets(bob, { ...base, id, options })).toBeNull();
+
+    // A new key doesn't inherit the old passphrase.
+    r.conns.saveConnection(alice, {
+      ...base,
+      id,
+      options,
+      sshSecrets: { privateKey: "KEY-TWO", passphrase: "" },
+    });
+    expect(secrets()).toEqual({ privateKey: "KEY-TWO" });
+
+    // Without a tunnel there's nothing to keep.
+    r.conns.saveConnection(alice, { ...base, id, options: {} });
+    expect(secrets()).toBeUndefined();
+  });
+
+  it("rejects an incomplete SSH tunnel", () => {
+    const save = (options: Record<string, string>) => () =>
+      r.conns.saveConnection(alice, { ...base, options });
+    expect(save({ sshHost: " ", sshUser: "u" })).toThrow(/host SSH/);
+    expect(save({ sshHost: "h" })).toThrow(/usuario SSH/);
+    expect(save({ sshHost: "h", sshUser: "u", sshPort: "0" })).toThrow(/puerto SSH/);
+  });
+
   it("refuses to update another user's connection and leaves its tags alone", () => {
     const tagId = r.tags.listTags(alice)[0]!.id;
     const victim = r.conns.saveConnection(alice, { ...base, tagIds: [tagId] });

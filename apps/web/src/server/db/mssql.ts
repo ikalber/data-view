@@ -21,15 +21,17 @@ import type {
   ResolvedConnection,
   TableBatch,
 } from "./types";
-import { errorText, verifiesCertificate } from "./types";
+import { connectVia, testFailure, type Endpoint } from "./ssh-tunnel";
+import { trustedCas, verifiesCertificate } from "./types";
 
 const QUERY_LIMIT = 5000;
 
-function poolConfig(c: ResolvedConnection, requestTimeout = 60_000): sql.config {
+function poolConfig(c: ResolvedConnection, to: Endpoint, requestTimeout: number): sql.config {
   const trust = c.options?.trustServerCertificate;
+  const ca = trustedCas(c);
   return {
-    server: c.host,
-    port: c.port,
+    server: to.host,
+    port: to.port,
     user: c.username,
     password: c.password,
     database: c.database,
@@ -39,7 +41,11 @@ function poolConfig(c: ResolvedConnection, requestTimeout = 60_000): sql.config 
       // SQL Server ships with a self-signed certificate, so verification has
       // to be asked for. `trustServerCertificate` is the older option for it.
       trustServerCertificate: !verifiesCertificate(c) && trust !== "false",
-      ...(c.options?.instanceName ? { instanceName: c.options.instanceName } : {}),
+      ...(ca ? { cryptoCredentialsDetails: { ca } } : {}),
+      // The certificate is for the real server, not for the tunnel.
+      ...(to.tunneled ? { serverName: c.host } : {}),
+      // Instance names are looked up over UDP, which a tunnel doesn't carry.
+      ...(c.options?.instanceName && !to.tunneled ? { instanceName: c.options.instanceName } : {}),
     },
     // One connection per short-lived pool, so consecutive batches (GO) share
     // the session (temp tables, SET options, USE).
@@ -49,12 +55,16 @@ function poolConfig(c: ResolvedConnection, requestTimeout = 60_000): sql.config 
   };
 }
 
+function connectPool(c: ResolvedConnection, requestTimeout = 60_000): Promise<sql.ConnectionPool> {
+  return connectVia(c, (to) => new sql.ConnectionPool(poolConfig(c, to, requestTimeout)).connect());
+}
+
 async function withPool<T>(
   c: ResolvedConnection,
   fn: (pool: sql.ConnectionPool) => Promise<T>,
   requestTimeout?: number,
 ): Promise<T> {
-  const pool = await new sql.ConnectionPool(poolConfig(c, requestTimeout)).connect();
+  const pool = await connectPool(c, requestTimeout);
   try {
     return await fn(pool);
   } finally {
@@ -238,7 +248,7 @@ export const mssqlDriver: DriverAdapter = {
       await withPool(c, async (pool) => pool.request().query("SELECT 1"));
       return { ok: true, message: "Conexión exitosa", latencyMs: Date.now() - start };
     } catch (e) {
-      return { ok: false, message: errorText(e) };
+      return testFailure(e);
     }
   },
 
@@ -590,7 +600,7 @@ export const mssqlDriver: DriverAdapter = {
     // ties, e.g. composite primary keys.
     const batchSize = Math.max(1, opts.batchSize ?? 1000);
     const where = opts.where?.trim() ? `WHERE ${opts.where.trim()}` : "";
-    const pool = await new sql.ConnectionPool(poolConfig(c, 600_000)).connect();
+    const pool = await connectPool(c, 600_000);
     const req = pool.request();
     let finished = false;
     try {
